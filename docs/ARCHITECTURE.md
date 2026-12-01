@@ -1,0 +1,76 @@
+# Архітектура першого зрізу
+
+```text
+Браузер ── HttpOnly cookie + CSRF ─┐
+                                 ├─ Symfony API ─ Doctrine DBAL ─ одна база
+Telegram Mini App ─ bearer token ─┘        │
+                                   mail_outbox
+                                         │
+                               app:mail:deliver (cron)
+```
+
+## Модель та доступ
+
+`app_user → workspace(owner_id) → board → board_column / task`. Telegram ID у `external_identity`, окремо від email. Токени у `auth_token`/`access_token`, handoff у `telegram_link`. Міграція описує лише наявні функції.
+
+Клієнт не передає власника. Читання й запис завжди зв’язують дошку/картку з owner_id поточного користувача. Наявність workspace_id у запиті не надає доступу. Складений FK `(column_id, board_id)` також забороняє міждошкову прив’язку на рівні бази. Чужі ресурси повертають 404.
+
+Для майбутніх команд потрібна окрема Membership та єдина policy доступу замість owner-only SQL. Сам факт наявності workspace не означає реалізовані ролі.
+
+## Авторизація
+
+Веб: Symfony HttpFoundation session, strict mode за замовчуванням сховища, регенерація session ID, HttpOnly, SameSite=Lax, Secure у prod. Файли сесій у власному `var/sessions`. Максимальна тривалість входу — 12 годин. Усі cookie-mutations, включно з входом та реєстрацією, вимагають X-CSRF-Token із `/api/session`.
+
+Паролі зберігаються як Symfony NativePasswordHasher hashes, пробіли пароля зберігаються. Версія credentials у користувача та сесії дозволяє відкликати всі вебсесії при reset без часових перегонів. Токени bearer видаляються при reset. Email підтвердження діє 24 години, reset — 30 хвилин. Випуск нового токена скасовує попередній того самого призначення. Відповідь forgot-password однакова для наявного й відсутнього email.
+
+Telegram: HMAC-SHA256 за офіційним алгоритмом, constant-time hash comparison, auth_date від 5 хвилин тому до 30 секунд у майбутньому. Дублікати полів відхиляються. Числовий ID береться лише з підписаного user. `initDataUnsafe` у клієнті використовується для вибору екрана, а не для авторизації. Bot token залишається серверним env.
+
+Bearer — випадковий 256-bit токен, тільки hash у базі, строк 1 година. JS тримає його в пам’яті; не в URL/localStorage. Наявність Authorization забороняє fallback до cookies навіть для неправильного/простроченого токена. Cookie не потрібні для авторизованих операцій Mini App. Після завершення сесії Mini App просить відкрити його знову; silent refresh довгими initData не виконується.
+
+Прив’язка: verified email + пароль у вебі → nonce → signed Telegram start_param → одноразовий claim → браузер показує name та числовий ID → явний confirm у тій самій вебсесії. Тільки confirm створює identity. Унікальні обмеження не дозволяють прив’язати Telegram до двох акаунтів або два Telegram до одного користувача. Підміна імені/email не зливає акаунти.
+
+## Транзакції та конфлікти
+
+Кожна зміна дошки першою SQL-командою збільшує board.revision з перевіркою власника. Це серіалізує writers на рядку дошки в PostgreSQL, а SQLite отримує write lock перед читанням версій. Потім читається поточна task.version, перевіряється очікувана версія, змінюються поля/колонка/порядок. Усе фіксується разом або відкочується. Порядок задається `before_id`, а не довіреним client position.
+
+PATCH картки може містити column_id і before_id; редактор використовує саме цю атомарну операцію. Окремий /move для drag-and-drop і клієнтів API виконує ту саму перевірку версії/доступу. Порядок завжди детермінований `(position,id)`. Версії всіх карток, позиції яких змінено, також збільшуються. HTTP 409 включає `current`; чернетка редактора залишається доступною, є явна дія відкрити актуальну версію.
+
+## Основні API
+
+Усі запити/відповіді — JSON, same origin. Публічний /healthz лише liveness.
+
+| Операція | Метод і URL |
+|---|---|
+| Поточна сесія/CSRF | GET /api/session |
+| Акаунт | POST /api/register, /api/login, /api/logout |
+| Email | POST /api/verify-email, /api/resend-verification |
+| Пароль | POST /api/forgot-password, /api/reset-password |
+| Timezone | PATCH /api/settings |
+| Список/нова дошка | GET /api/boards, POST /api/boards |
+| Дошка/нова назва | GET /api/boards/{id}, PATCH /api/boards/{id} |
+| Колонки | POST /api/boards/{id}/columns, PATCH /api/boards/{id}/columns/{columnId} |
+| Нова картка | POST /api/boards/{id}/tasks |
+| Поля/архів/переміщення | PATCH /api/tasks/{id} |
+| Переміщення | POST /api/tasks/{id}/move |
+| Telegram login | POST /api/telegram/auth |
+| Прив’язка | POST /api/telegram/link, /api/telegram/link/claim, /api/telegram/link/confirm |
+| Очікуваний Telegram ID | GET /api/telegram/link/status |
+
+Приклад PATCH: `{"version":3,"title":"Оновлено","column_id":"…","before_id":null,"due_at":1796119200,"checklist":[{"text":"Крок","checked":false}]}`. Необов’язкові поля не змінюються. `due_at:null` прибирає дедлайн, `archived:true/false` архівує/відновлює.
+
+Пошук і фільтри виконуються у клієнті по snapshot власної дошки. Це свідоме рішення першого зрізу. Для великих дошок потрібні пагінація/серверний пошук; зараз snapshot містить і архівні картки.
+
+## Email outbox та подальші повідомлення
+
+Токен і лист потрапляють у базу в одній транзакції з реєстрацією/запитом відновлення. Випуск і використання email-токенів серіалізуються на рядку користувача. Відправлення відбувається поза транзакцією. Команда обробляє до 20 листів за запуск, перестає брати нові після 40 секунд, SMTP socket timeout 10 секунд, lease 120 секунд, до 8 спроб із exponential backoff до години. Це бюджет між повідомленнями; поточний SMTP-обмін може завершитися пізніше. Доставлений body стирається з outbox. Невідправлений лист містить secret URL і потребує захисту бази та backup.
+
+Після аварії між SMTP send і підтвердженням можливий повторний лист: exactly-once для мережевої доставки не обіцяється. Усі спроби завершено: оператор перевіряє `attempts >= 8 AND delivered_at IS NULL`, не друкуючи body у публічні логи. Перед production додати спостереження за backlog/failed mail і періодичне прибирання старих token/rate-limit/delivered rows.
+
+Telegram reminders ще не реалізовано. Для них потрібен окремий delivery outbox з унікальним ключем події, consent, timezone/тихі години, retry_after/429, відключення після 403 і нова оцінка актуальності події перед відправленням.
+
+## Джерела
+
+- [Symfony 7.4 LTS](https://symfony.com/releases/7.4)
+- [Symfony PasswordHasher](https://symfony.com/doc/7.4/security/passwords.html)
+- [Telegram: перевірка Mini App initData](https://core.telegram.org/bots/webapps#validating-data-received-via-the-mini-app)
+- [Telegram Stars](https://core.telegram.org/bots/payments-stars)
