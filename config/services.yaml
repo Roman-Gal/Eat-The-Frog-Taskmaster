@@ -1,0 +1,28 @@
+services:
+    _defaults:
+        autowire: true
+        autoconfigure: true
+    App\:
+        resource: '../src/'
+        exclude: '../src/{Kernel.php,Problem.php}'
+    App\Database:
+        arguments:
+            $url: '%env(resolve:DATABASE_URL)%'
+    App\Auth:
+        arguments:
+            $secret: '%env(APP_SECRET)%'
+    App\MailOutbox:
+        arguments:
+            $appUrl: '%env(APP_URL)%'
+            $from: '%env(MAIL_FROM)%'
+            $dsn: '%env(MAILER_DSN)%'
+            $environment: '%kernel.environment%'
+            $projectDir: '%kernel.project_dir%'
+    App\Telegram:
+        arguments:
+            $botToken: '%env(TELEGRAM_BOT_TOKEN)%'
+            $botUsername: '%env(TELEGRAM_BOT_USERNAME)%'
+            $appName: '%env(TELEGRAM_APP_NAME)%'
+    App\Controller\PageController:
+        arguments:
+            $environment: '%kernel.environment%'

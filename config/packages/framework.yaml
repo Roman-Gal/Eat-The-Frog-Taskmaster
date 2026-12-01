@@ -1,0 +1,24 @@
+framework:
+    secret: '%env(APP_SECRET)%'
+    router:
+        utf8: true
+    session:
+        name: planner_session
+        save_path: '%kernel.project_dir%/var/sessions/%kernel.environment%'
+        cookie_httponly: true
+        cookie_secure: auto
+        cookie_samesite: lax
+        gc_maxlifetime: 43200
+    http_method_override: false
+    handle_all_throwables: true
+when@prod:
+    framework:
+        session:
+            cookie_secure: true
+twig:
+    default_path: '%kernel.project_dir%/templates'
+when@test:
+    framework:
+        test: true
+        session:
+            storage_factory_id: session.storage.factory.mock_file

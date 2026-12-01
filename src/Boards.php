@@ -1,0 +1,89 @@
+<?php
+namespace App;
+final class Boards
+{
+    public function __construct(private Database $database) {}
+    public function owned(string $id, string $userId): array
+    {
+        $board = $this->database->db->fetchAssociative('SELECT b.* FROM board b JOIN workspace w ON w.id = b.workspace_id WHERE b.id = ? AND w.owner_id = ?', [$id, $userId]);
+        if (!$board) { throw new Problem(404, 'Дошку не знайдено.'); }
+        return $board;
+    }
+    public function snapshot(string $id, string $userId): array
+    {
+        $board = $this->owned($id, $userId);
+        $board['revision'] = (int) $board['revision'];
+        $board['columns'] = $this->database->db->fetchAllAssociative('SELECT id, title, position FROM board_column WHERE board_id = ? ORDER BY position, id', [$id]);
+        $board['tasks'] = array_map($this->present(...), $this->database->db->fetchAllAssociative('SELECT * FROM task WHERE board_id = ? ORDER BY position, id', [$id]));
+        return $board;
+    }
+    public function present(array $task): array
+    {
+        foreach (['version', 'position', 'created_at'] as $key) { $task[$key] = (int) $task[$key]; }
+        foreach (['due_at', 'archived_at'] as $key) { $task[$key] = $task[$key] !== null ? (int) $task[$key] : null; }
+        $task['checklist'] = json_decode($task['checklist'], true, 16, JSON_THROW_ON_ERROR);
+        return $task;
+    }
+    public function mutate(string $id, string $userId, callable $operation): array
+    {
+        return $this->database->db->transactional(function ($db) use ($id, $userId, $operation) {
+            // First statement acquires the board's write lock before reading any task versions.
+            // All writers serialize on this row, including reorder and column creation.
+            if (!$db->executeStatement('UPDATE board SET revision = revision + 1 WHERE id = ? AND workspace_id IN (SELECT id FROM workspace WHERE owner_id = ?)', [$id, $userId])) {
+                throw new Problem(404, 'Дошку не знайдено.');
+            }
+            $operation($db);
+            return $this->snapshot($id, $userId);
+        });
+    }
+    public function task(string $id, string $userId): array
+    {
+        $task = $this->database->db->fetchAssociative('SELECT t.* FROM task t JOIN board b ON b.id = t.board_id JOIN workspace w ON w.id = b.workspace_id WHERE t.id = ? AND w.owner_id = ?', [$id, $userId]);
+        if (!$task) { throw new Problem(404, 'Завдання не знайдено.'); }
+        return $task;
+    }
+    public function checkVersion(array $task, array $data): void
+    {
+        if (!isset($data['version']) || !is_int($data['version'])) { throw new Problem(422, 'Потрібна версія завдання.'); }
+        if ((int) $task['version'] !== $data['version']) { throw new Problem(409, 'Завдання вже змінено в іншому вікні. Перегляньте актуальні дані.', ['current' => $this->present($task)]); }
+    }
+    public function column(string $columnId, string $boardId): void
+    {
+        if (!$this->database->db->fetchOne('SELECT id FROM board_column WHERE id = ? AND board_id = ?', [$columnId, $boardId])) { throw new Problem(422, 'Колонка має належати цій дошці.'); }
+    }
+    public function fields(array $data): array
+    {
+        $fields = [];
+        if (array_key_exists('title', $data)) { $fields['title'] = Auth::text($data, 'title', 240); }
+        if (array_key_exists('description', $data)) { $fields['description'] = Auth::text($data, 'description', 10000, false); }
+        if (array_key_exists('priority', $data)) {
+            if (!in_array($data['priority'], ['low', 'normal', 'high'], true)) { throw new Problem(422, 'Некоректний пріоритет.'); }
+            $fields['priority'] = $data['priority'];
+        }
+        if (array_key_exists('due_at', $data)) {
+            if ($data['due_at'] !== null && (!is_int($data['due_at']) || $data['due_at'] < 0 || $data['due_at'] > 4102444799)) { throw new Problem(422, 'Дедлайн має бути UTC timestamp до 2100 року.'); }
+            $fields['due_at'] = $data['due_at'];
+        }
+        if (array_key_exists('checklist', $data)) {
+            if (!is_array($data['checklist']) || !array_is_list($data['checklist']) || count($data['checklist']) > 30) { throw new Problem(422, 'Максимум 30 пунктів чекліста.'); }
+            $items = [];
+            foreach ($data['checklist'] as $item) {
+                if (!is_array($item) || !isset($item['checked']) || !is_bool($item['checked'])) { throw new Problem(422, 'Некоректний чекліст.'); }
+                $items[] = ['text' => Auth::text($item, 'text', 240), 'checked' => $item['checked']];
+            }
+            $fields['checklist'] = json_encode($items, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        }
+        return $fields;
+    }
+    public function reorder(string $boardId, string $columnId, string $movingId, ?string $beforeId): void
+    {
+        $db = $this->database->db;
+        $ids = $db->fetchFirstColumn('SELECT id FROM task WHERE board_id = ? AND column_id = ? AND archived_at IS NULL AND id <> ? ORDER BY position, id', [$boardId, $columnId, $movingId]);
+        $index = $beforeId === null ? count($ids) : array_search($beforeId, $ids, true);
+        if ($index === false) { throw new Problem(422, 'Позиція вже змінилася. Оновіть дошку.'); }
+        array_splice($ids, $index, 0, [$movingId]);
+        foreach ($ids as $position => $id) {
+            $db->executeStatement('UPDATE task SET position = ?, version = version + 1 WHERE id = ? AND position <> ?', [$position, $id, $position]);
+        }
+    }
+}
