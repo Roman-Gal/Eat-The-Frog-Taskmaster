@@ -5,3 +5,4 @@
 /.phpunit.cache/
 /node_modules/
 *.log
+/config/reference.php
