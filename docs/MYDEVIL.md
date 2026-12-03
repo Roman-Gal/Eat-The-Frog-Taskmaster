@@ -1,6 +1,6 @@
 # Окреме розміщення на myDevil
 
-Це підготовлена інструкція, **не звіт про виконане розгортання**. Домен, БД, SMTP і bot token ще не надані. Старі відкликані SSH-ключі Lotto не використовуються. Новий доступ готується окремо, коли визначено піддомен.
+Сервіс розгорнуто 3 грудня 2026 року на `planner.rh-additional.usermd.net`. Application tree: `/usr/home/RH-additional/apps/planner-service`; власна PostgreSQL-база `p1091_planersvc`; mailbox `noreply-planner@rh-additional.usermd.net`; бот `@MiniCrmTelegramBot`. Власні секрети й дані лежать у `shared/`, source releases — у `releases/`, сайт вказує лише на `current/public`. Для розгортання встановлено новий окремий SSH-ключ; старі відкликані ключі Lotto не використовувалися. Нижче — інструкція підтримки цього окремого сайту.
 
 ## Ізоляція
 
@@ -42,7 +42,7 @@ php84 bin/console cache:clear --env=prod --no-debug
 php84 bin/console app:check
 ```
 
-`app:check` має завершитися кодом 0 до відкриття сайту користувачам. Залежності підтримують PHP 8.2+, production рекомендовано 8.4. Схема призначена для PostgreSQL, але фактичний прогін тестів на PostgreSQL ще потрібен перед production; локально перевірено SQLite. Не підставляти production DATABASE_URL у PHPUnit.
+`app:check` має завершитися кодом 0 до відкриття сайту користувачам. Залежності підтримують PHP 8.2+, production використовує 8.4.28. Перед активацією виконано 15 тестів/159 перевірок на окремій `p1091_psvc_test`; робоча `p1091_planersvc` не використовувалася для тестів. Не підставляти production DATABASE_URL у PHPUnit.
 
 Після першого розгортання перевірити /healthz, реєстрацію нового тестового акаунта, правильний scope/Secure/HttpOnly cookie, CSRF, відсутність debug, реальний email, вхід, reset та ізоляцію двох акаунтів. Перевірити, що запити до /.env.local, /var/, /vendor/, /composer.json не віддають файли.
 
@@ -66,7 +66,7 @@ cd /usr/home/RH-additional/apps/planner-service && /usr/local/bin/flock /usr/hom
 
 1. Створити окремого бота в BotFather. Старий bot token не використовувати.
 2. У BotFather налаштувати Main Mini App та HTTPS URL нового сайту. Вказати `TELEGRAM_BOT_USERNAME`, порожнє `TELEGRAM_APP_NAME=` і `TELEGRAM_BOT_TOKEN` лише в `.env.local` сервера. Для Main Mini App використовується `https://t.me/BOT_USERNAME?startapp=...`. Якщо створено окремий named app, вказати його фактичний short name; тоді посилання міститиме `/SHORT_NAME`.
-3. Налаштувати звичайну кнопку запуску Mini App. Для першого зрізу бот не потребує webhook: авторизація та прив’язка працюють через signed initData і API сервісу.
+3. Налаштувати звичайну кнопку запуску Mini App командою `php84 bin/console app:telegram:setup --env=prod --no-debug`. Вона перевіряє бота, встановлює й читає назад menu button, не надсилаючи повідомлень. Для першого зрізу бот не потребує webhook: авторизація та прив’язка працюють через signed initData і API сервісу.
 4. У вебпланері підтвердити email, відкрити «Налаштування акаунта», ввести пароль і почати прив’язку.
 5. Відкрити посилання у Telegram, натиснути підтвердження. Повернутися в той самий браузер, натиснути «Перевірити підтвердження», звірити Telegram ID та завершити.
 6. Закрити Mini App, відкрити звичайною кнопкою знову. Перевірити ті самі дошки й переміщення в обидва боки. Зробити це в Telegram Web і на мобільному пристрої.

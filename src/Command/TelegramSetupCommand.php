@@ -16,7 +16,8 @@ final class TelegramSetupCommand extends Command
             if (strcasecmp($bot['username'] ?? '', $this->botUsername) !== 0) { throw new \RuntimeException('The token belongs to a different bot username.'); }
             $this->call('setChatMenuButton', ['menu_button' => ['type' => 'web_app', 'text' => 'Відкрити Плин', 'web_app' => ['url' => $this->appUrl]]]);
             $menu = $this->call('getChatMenuButton');
-            if (($menu['web_app']['url'] ?? '') !== $this->appUrl) { throw new \RuntimeException('Telegram menu verification failed.'); }
+            // Telegram canonicalizes a bare HTTPS host by adding a trailing slash.
+            if (rtrim($menu['web_app']['url'] ?? '', '/') !== rtrim($this->appUrl, '/')) { throw new \RuntimeException('Telegram menu verification failed.'); }
             $output->writeln('Menu configured and verified for @'.$bot['username'].': '.$this->appUrl);
             $output->writeln(($bot['has_main_web_app'] ?? false) ? 'Main Mini App is configured.' : 'Main Mini App still needs its HTTPS URL configured in @BotFather for account-link deep links.');
             return Command::SUCCESS;
