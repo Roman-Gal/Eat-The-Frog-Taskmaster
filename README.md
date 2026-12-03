@@ -72,5 +72,6 @@ php bin/console lint:twig templates
 - [Межі MVP та продуктові рішення](docs/MVP.md)
 - [Архітектура та API](docs/ARCHITECTURE.md)
 - [Окреме розгортання на myDevil](docs/MYDEVIL.md)
+- [Фактичний стан і перевірки розгортання 3 грудня](docs/DEPLOYMENT-2026-12-03.md)
 
 Автор Git налаштований лише для цього репозиторію: Roman Halaiko, roman.halaiko@gmail.com.
