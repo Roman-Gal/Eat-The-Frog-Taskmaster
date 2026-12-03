@@ -26,3 +26,8 @@ services:
     App\Controller\PageController:
         arguments:
             $environment: '%kernel.environment%'
+    App\Command\TelegramSetupCommand:
+        arguments:
+            $botToken: '%env(TELEGRAM_BOT_TOKEN)%'
+            $botUsername: '%env(TELEGRAM_BOT_USERNAME)%'
+            $appUrl: '%env(APP_URL)%'

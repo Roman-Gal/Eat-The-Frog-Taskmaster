@@ -13,12 +13,22 @@ final class ServiceTest extends WebTestCase
     {
         parent::setUp();
         $this->path = dirname(__DIR__).'/var/test-'.bin2hex(random_bytes(6)).'.sqlite';
-        foreach (['DATABASE_URL' => 'sqlite:///'.str_replace('\\', '/', $this->path), 'TELEGRAM_BOT_TOKEN' => self::BOT, 'TELEGRAM_BOT_USERNAME' => 'planner_test_bot'] as $name => $value) {
+        $testUrl = $_SERVER['PLANNER_TEST_DATABASE_URL'] ?? $_ENV['PLANNER_TEST_DATABASE_URL'] ?? null;
+        if ($testUrl !== null && (!str_starts_with($testUrl, 'postgresql://') || !preg_match('/^[a-z0-9_]+_(planner|psvc)_test$/', ltrim(parse_url($testUrl, PHP_URL_PATH) ?? '', '/')))) {
+            throw new \RuntimeException('PostgreSQL tests require an explicitly named dedicated _planner_test or _psvc_test database.');
+        }
+        foreach (['DATABASE_URL' => $testUrl ?? 'sqlite:///'.str_replace('\\', '/', $this->path), 'TELEGRAM_BOT_TOKEN' => self::BOT, 'TELEGRAM_BOT_USERNAME' => 'planner_test_bot'] as $name => $value) {
             $_ENV[$name] = $_SERVER[$name] = $value; putenv($name.'='.$value);
         }
         $this->browser = static::createClient();
         $this->browser->request('GET', '/healthz');
         $db = static::getContainer()->get(Database::class)->db;
+        if ($testUrl !== null) {
+            if ($db->fetchOne('SELECT current_database()') !== ltrim(parse_url($testUrl, PHP_URL_PATH), '/')) { throw new \RuntimeException('Unexpected test database.'); }
+            foreach (['mail_outbox', 'rate_limit', 'telegram_link', 'external_identity', 'access_token', 'auth_token', 'task', 'board_column', 'board', 'workspace', 'app_user'] as $table) {
+                $db->executeStatement('DROP TABLE IF EXISTS '.$table.' CASCADE');
+            }
+        }
         foreach (explode(';', file_get_contents(dirname(__DIR__).'/migrations/001_initial.sql')) as $sql) { if (trim($sql)) $db->executeStatement($sql); }
     }
     protected function tearDown(): void
@@ -176,6 +186,13 @@ final class ServiceTest extends WebTestCase
         // A claimed email or username never creates or merges a local user.
         $this->call('POST', '/api/telegram/auth', ['initData' => $this->signed()], 403);
         self::assertSame(0, (int) static::getContainer()->get(Database::class)->db->fetchOne('SELECT COUNT(*) FROM app_user'));
+    }
+    public function testMainAndNamedMiniAppLinks(): void
+    {
+        $db = static::getContainer()->get(Database::class);
+        $nonce = str_repeat('a', 64);
+        self::assertSame('https://t.me/planner_test_bot?startapp=link_'.$nonce, (new Telegram($db, self::BOT, 'planner_test_bot', ''))->launchUrl($nonce));
+        self::assertSame('https://t.me/planner_test_bot/planner?startapp=link_'.$nonce, (new Telegram($db, self::BOT, 'planner_test_bot', 'planner'))->launchUrl($nonce));
     }
     public function testExpiredBearerCannotFallBackToValidCookie(): void
     {

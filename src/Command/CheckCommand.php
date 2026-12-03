@@ -27,7 +27,7 @@ final class CheckCommand extends Command
             $checks['All migrations applied'] = !array_diff(array_map('basename', glob(dirname(__DIR__, 2).'/migrations/*.sql')), $versions);
         } catch (\Throwable) { $checks['All migrations applied'] = false; }
         if (($env['TELEGRAM_BOT_TOKEN'] ?? '') !== '') {
-            $checks['Telegram bot settings complete'] = preg_match('/^\d+:[A-Za-z0-9_-]+$/', $env['TELEGRAM_BOT_TOKEN']) === 1 && preg_match('/^[A-Za-z0-9_]{5,32}$/', $env['TELEGRAM_BOT_USERNAME'] ?? '') === 1 && ($env['TELEGRAM_APP_NAME'] ?? '') !== '';
+            $checks['Telegram bot settings complete'] = preg_match('/^\d+:[A-Za-z0-9_-]+$/', $env['TELEGRAM_BOT_TOKEN']) === 1 && preg_match('/^[A-Za-z0-9_]{5,32}$/', $env['TELEGRAM_BOT_USERNAME'] ?? '') === 1 && (($env['TELEGRAM_APP_NAME'] ?? '') === '' || preg_match('/^[A-Za-z0-9_]+$/', $env['TELEGRAM_APP_NAME']) === 1);
         } else { $output->writeln('Telegram: not configured; web planner can run independently.'); }
         foreach ($checks as $name => $ok) { $output->writeln(($ok ? 'OK   ' : 'FAIL ').$name); }
         return in_array(false, $checks, true) ? Command::FAILURE : Command::SUCCESS;

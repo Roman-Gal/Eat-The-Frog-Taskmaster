@@ -6,8 +6,9 @@ final class Telegram
     public function launchUrl(string $nonce): string
     {
         $this->configured();
-        if (!preg_match('/^[A-Za-z0-9_]{5,32}$/', $this->botUsername) || !preg_match('/^[A-Za-z0-9_]+$/', $this->appName)) { throw new Problem(503, 'Спочатку налаштуйте нового Telegram-бота.'); }
-        return 'https://t.me/'.$this->botUsername.'/'.$this->appName.'?startapp=link_'.$nonce;
+        if (!preg_match('/^[A-Za-z0-9_]{5,32}$/', $this->botUsername) || ($this->appName !== '' && !preg_match('/^[A-Za-z0-9_]+$/', $this->appName))) { throw new Problem(503, 'Спочатку налаштуйте нового Telegram-бота.'); }
+        // An empty app name uses the Main Mini App. Named apps remain supported.
+        return 'https://t.me/'.$this->botUsername.($this->appName !== '' ? '/'.$this->appName : '').'?startapp=link_'.$nonce;
     }
     private function configured(): void
     {

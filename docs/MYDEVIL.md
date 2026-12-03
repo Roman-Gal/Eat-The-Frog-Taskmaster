@@ -65,7 +65,7 @@ cd /usr/home/RH-additional/apps/planner-service && /usr/local/bin/flock /usr/hom
 ## Новий Telegram Mini App
 
 1. Створити окремого бота в BotFather. Старий bot token не використовувати.
-2. Налаштувати Main Mini App / app short name `planner` та HTTPS URL нового сайту. Вказати `TELEGRAM_BOT_USERNAME`, `TELEGRAM_APP_NAME` і `TELEGRAM_BOT_TOKEN` лише в `.env.local` сервера.
+2. У BotFather налаштувати Main Mini App та HTTPS URL нового сайту. Вказати `TELEGRAM_BOT_USERNAME`, порожнє `TELEGRAM_APP_NAME=` і `TELEGRAM_BOT_TOKEN` лише в `.env.local` сервера. Для Main Mini App використовується `https://t.me/BOT_USERNAME?startapp=...`. Якщо створено окремий named app, вказати його фактичний short name; тоді посилання міститиме `/SHORT_NAME`.
 3. Налаштувати звичайну кнопку запуску Mini App. Для першого зрізу бот не потребує webhook: авторизація та прив’язка працюють через signed initData і API сервісу.
 4. У вебпланері підтвердити email, відкрити «Налаштування акаунта», ввести пароль і почати прив’язку.
 5. Відкрити посилання у Telegram, натиснути підтвердження. Повернутися в той самий браузер, натиснути «Перевірити підтвердження», звірити Telegram ID та завершити.

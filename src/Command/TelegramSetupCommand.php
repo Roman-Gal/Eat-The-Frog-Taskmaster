@@ -1,0 +1,38 @@
+<?php
+namespace App\Command;
+use Symfony\Component\Console\Attribute\AsCommand;
+use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Input\InputInterface;
+use Symfony\Component\Console\Output\OutputInterface;
+#[AsCommand(name: 'app:telegram:setup', description: 'Set and verify the dedicated bot menu without sending messages')]
+final class TelegramSetupCommand extends Command
+{
+    public function __construct(private string $botToken, private string $botUsername, private string $appUrl) { parent::__construct(); }
+    protected function execute(InputInterface $input, OutputInterface $output): int
+    {
+        if (!str_starts_with($this->appUrl, 'https://') || $this->botToken === '') { $output->writeln('Configure an HTTPS APP_URL and server-only bot token.'); return Command::FAILURE; }
+        try {
+            $bot = $this->call('getMe');
+            if (strcasecmp($bot['username'] ?? '', $this->botUsername) !== 0) { throw new \RuntimeException('The token belongs to a different bot username.'); }
+            $this->call('setChatMenuButton', ['menu_button' => ['type' => 'web_app', 'text' => 'Відкрити Плин', 'web_app' => ['url' => $this->appUrl]]]);
+            $menu = $this->call('getChatMenuButton');
+            if (($menu['web_app']['url'] ?? '') !== $this->appUrl) { throw new \RuntimeException('Telegram menu verification failed.'); }
+            $output->writeln('Menu configured and verified for @'.$bot['username'].': '.$this->appUrl);
+            $output->writeln(($bot['has_main_web_app'] ?? false) ? 'Main Mini App is configured.' : 'Main Mini App still needs its HTTPS URL configured in @BotFather for account-link deep links.');
+            return Command::SUCCESS;
+        } catch (\Throwable $error) {
+            // Never include an exception trace or an API URL containing the token.
+            $output->writeln('Telegram setup failed. Check bot credentials and network access.');
+            return Command::FAILURE;
+        }
+    }
+    private function call(string $method, array $payload = []): mixed
+    {
+        $context = stream_context_create(['http' => ['method' => 'POST', 'header' => "Content-Type: application/json\r\n", 'content' => json_encode((object) $payload, JSON_THROW_ON_ERROR), 'timeout' => 15, 'ignore_errors' => true], 'ssl' => ['verify_peer' => true, 'verify_peer_name' => true]]);
+        $body = @file_get_contents('https://api.telegram.org/bot'.$this->botToken.'/'.$method, false, $context);
+        if ($body === false) { throw new \RuntimeException('Telegram transport failed.'); }
+        $data = json_decode($body, true, 32, JSON_THROW_ON_ERROR);
+        if (!($data['ok'] ?? false)) { throw new \RuntimeException('Telegram rejected setup.'); }
+        return $data['result'];
+    }
+}
