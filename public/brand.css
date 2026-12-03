@@ -42,6 +42,7 @@ h2 { letter-spacing: -.025em; }
 .auth-box { max-width: 370px; }
 .auth-box h1 { font-size: 32px; }
 .auth-box > p { line-height: 1.75; }
+.auth-box > .auth-concept { display: none; }
 .auth-box input { padding: .8rem .85rem; }
 .auth-box .primary { margin-top: 4px; }
 .auth-foot { font-size: .9rem; }
@@ -100,6 +101,7 @@ h2 { letter-spacing: -.025em; }
   .auth-main { padding: 38px 24px; min-height: calc(100dvh - 92px); align-items: start; }
   .auth-box { padding-top: 10px; }
   .auth-box h1 { font-size: 30px; }
+  .auth-box > .auth-concept { display: block; margin: -.5rem 0 1.5rem; padding: 12px 14px; background: var(--pale); border-left: 3px solid var(--green); color: #61786a; font-size: .9rem; line-height: 1.7; }
   .auth-intro .brand-mark { width: 52px; height: 52px; flex-basis: 52px; }
   .auth-intro .brand-type strong { font-size: 27px; }
   .mobile-brand { display: block; width: 32px; height: 32px; object-fit: contain; flex-shrink: 0; }

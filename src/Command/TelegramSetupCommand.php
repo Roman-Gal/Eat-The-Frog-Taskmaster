@@ -15,6 +15,8 @@ final class TelegramSetupCommand extends Command
             $bot = $this->call('getMe');
             if (strcasecmp($bot['username'] ?? '', $this->botUsername) !== 0) { throw new \RuntimeException('The token belongs to a different bot username.'); }
             $this->call('setMyName', ['name' => "З'їжЖабу · EatTheFrog"]);
+            $this->call('setMyShortDescription', ['short_description' => 'Планер для справ, які треба зробити, але не хочеться починати. Спочатку жаба — потім чайочок.']);
+            $this->call('setMyDescription', ['description' => "З'їжЖабу — планер для тих самих справ, які треба зробити, але весь час хочеться відкласти.\n\nЖаба може бути простою й короткою. Наприклад, сходити в душ перед сном, коли вже вмостилися на дивані. Зробіть справу — і можна видихнути.\n\nПочніть на сайті, підтвердьте email та прив’яжіть Telegram. Ваші дошки будуть і тут, і в браузері."]);
             $this->call('setChatMenuButton', ['menu_button' => ['type' => 'web_app', 'text' => "Відкрити З'їжЖабу", 'web_app' => ['url' => $this->appUrl]]]);
             $menu = $this->call('getChatMenuButton');
             // Telegram canonicalizes a bare HTTPS host by adding a trailing slash.
