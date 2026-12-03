@@ -16,7 +16,7 @@ final class MailOutbox
         $db->insert('auth_token', ['token_hash' => Database::hash($token), 'user_id' => $user['id'], 'purpose' => $purpose, 'expires_at' => time() + ($purpose === 'verify' ? 86400 : 1800)]);
         // Fragment keeps the secret out of HTTP request URLs and access logs.
         $url = rtrim($this->appUrl, '/').'/#'.$purpose.'='.$token;
-        $subject = $purpose === 'verify' ? 'Підтвердження email — Планер' : 'Відновлення пароля — Планер';
+        $subject = $purpose === 'verify' ? "Підтвердження email — З'їжЖабу" : "Відновлення пароля — З'їжЖабу";
         $db->insert('mail_outbox', ['id' => Database::id(), 'recipient' => $user['email'], 'subject' => $subject, 'body' => $subject."\n\n".$url."\n\nЯкщо ви не надсилали запит, ігноруйте цей лист.", 'available_at' => time()]);
     }
     public function deliver(int $limit = 20): array

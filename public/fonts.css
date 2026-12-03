@@ -1,0 +1,30 @@
+/* Original, unmodified Zakon Text fonts from the local WorkLook project.
+   Provenance and usage statement: /fonts/zakon/NOTICE.txt. */
+@font-face {
+  font-family: "Zakon Text";
+  src: url("/fonts/zakon/Zakon-Regular.ttf") format("truetype");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Zakon Text";
+  src: url("/fonts/zakon/Zakon-Bold.ttf") format("truetype");
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Zakon Text";
+  src: url("/fonts/zakon/Zakon-Italic.ttf") format("truetype");
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Zakon Text";
+  src: url("/fonts/zakon/Zakon-BoldItalic.ttf") format("truetype");
+  font-style: italic;
+  font-weight: 700;
+  font-display: swap;
+}

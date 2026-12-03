@@ -14,7 +14,8 @@ final class TelegramSetupCommand extends Command
         try {
             $bot = $this->call('getMe');
             if (strcasecmp($bot['username'] ?? '', $this->botUsername) !== 0) { throw new \RuntimeException('The token belongs to a different bot username.'); }
-            $this->call('setChatMenuButton', ['menu_button' => ['type' => 'web_app', 'text' => 'Відкрити Плин', 'web_app' => ['url' => $this->appUrl]]]);
+            $this->call('setMyName', ['name' => "З'їжЖабу · EatTheFrog"]);
+            $this->call('setChatMenuButton', ['menu_button' => ['type' => 'web_app', 'text' => "Відкрити З'їжЖабу", 'web_app' => ['url' => $this->appUrl]]]);
             $menu = $this->call('getChatMenuButton');
             // Telegram canonicalizes a bare HTTPS host by adding a trailing slash.
             if (rtrim($menu['web_app']['url'] ?? '', '/') !== rtrim($this->appUrl, '/')) { throw new \RuntimeException('Telegram menu verification failed.'); }
