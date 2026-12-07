@@ -82,5 +82,6 @@ php bin/console lint:twig templates
 - [Прив’язка акаунта, нагадування та обмеження дзвінків](docs/NOTIFICATIONS.md)
 - [Окреме розгортання на myDevil](docs/MYDEVIL.md)
 - [Фактичний стан і перевірки розгортання 3 грудня](docs/DEPLOYMENT-2026-12-03.md)
+- [Оновлення прив’язки й нагадувань 7 грудня](docs/DEPLOYMENT-2026-12-07.md)
 
 Автор Git налаштований лише для цього репозиторію: Roman Halaiko, roman.halaiko@gmail.com.
