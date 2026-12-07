@@ -13,4 +13,4 @@ For user-facing text and feature naming, read `docs/VOICE-AND-NAMING.md` and `do
 - Personal repository: `https://github.com/Roman-Gal/Eat-The-Frog-Taskmaster` (`origin`).
 - The user requested that work on this project also be pushed to GitHub. Commit completed changes and push the working branch to its configured upstream, unless the user asks for local-only work.
 - Keep author email `roman.halaiko@gmail.com` configured locally for this repository. Preserve published history; use ordinary pushes.
-- Keep production secrets, `.env.local`, SSH keys, databases and runtime data outside Git. Repository visibility is private; change it only at the user's request.
+- Keep production secrets, `.env.local`, SSH keys, databases and runtime data outside Git. On 7 December 2026 the user explicitly chose to keep this repository public and authorized pushing the completed onboarding/reminder code and documentation publicly. Preserve that visibility unless the user requests a change.
