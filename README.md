@@ -80,6 +80,7 @@ php bin/console lint:twig templates
 - [Межі MVP та продуктові рішення](docs/MVP.md)
 - [Архітектура та API](docs/ARCHITECTURE.md)
 - [Прив’язка акаунта, нагадування та обмеження дзвінків](docs/NOTIFICATIONS.md)
+- [Майбутні телефонні нагадування: рішення користувача й польські правила](docs/PHONE-REMINDERS-PLAN.md)
 - [Окреме розгортання на myDevil](docs/MYDEVIL.md)
 - [Фактичний стан і перевірки розгортання 3 грудня](docs/DEPLOYMENT-2026-12-03.md)
 - [Оновлення прив’язки й нагадувань 7 грудня](docs/DEPLOYMENT-2026-12-07.md)

@@ -8,6 +8,12 @@ For user-facing text and feature naming, read `docs/VOICE-AND-NAMING.md` and `do
 - Proposed future names in the guide do not authorize implementing those features or imply that they exist.
 - Keep user-written board/column/task titles and stored technical identifiers intact when editing brand text.
 
+## Future telephone reminders
+
+- On 7 December 2026 the user ruled out Telegram calls and requested future automatic telephone calls that read a task reminder aloud. Candidates are Twilio, Plivo, Telnyx, Vonage or another provider; none has been chosen.
+- The user then clarified: no provider account or number exists yet, and asked only to remember this for the future. Defer implementation and activation until the user resumes this feature. Existing channels remain Telegram text and email.
+- Preserve the plan, Polish consent/privacy research and draft wording in `docs/PHONE-REMINDERS-PLAN.md`. Recheck current law, provider requirements and prices before implementation; do not treat the draft as a completed legal review or an enabled feature.
+
 ## GitHub
 
 - Personal repository: `https://github.com/Roman-Gal/Eat-The-Frog-Taskmaster` (`origin`).
