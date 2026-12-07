@@ -94,6 +94,7 @@ function renderAuth() {
   };
 }
 async function loadBoards() {
+  if (!state.user.ready) { renderOnboarding(); return; }
   const data = await api('/boards'); state.boards = data.boards;
   state.board = state.boards.length ? await api('/boards/' + state.boards[0].id) : null;
   if (deepTask) {
@@ -104,6 +105,57 @@ async function loadBoards() {
   }
   renderApp();
   if (deepTask) { openEditor(deepTask); deepTask = ''; }
+}
+function websiteHandoff(title = 'Спочатку прив’яжіть акаунт на сайті') {
+  root.innerHTML = `<main class="onboarding"><section class="setup-card">${logo}<h1>${h(title)}</h1><p>Зареєструйтеся або увійдіть на сайті. Підтвердьте email, створіть посилання прив’язки й відкрийте його в Telegram. Потім поверніться в початковий браузер і підтвердьте свій Telegram-акаунт.</p><p class="muted">Після цього відкрийте Mini App знову — тут будуть ті самі дошки й завдання.</p><a class="button-link" id="open-website" href="${h(document.body.dataset.appUrl)}" target="_blank" rel="noopener noreferrer">Відкрити сайт</a><button id="retry-telegram">Я вже прив’язав акаунт</button></section></main>`;
+  document.querySelector('#open-website').onclick = e => { if (tg?.openLink) { e.preventDefault(); tg.openLink(document.body.dataset.appUrl); } };
+  document.querySelector('#retry-telegram').onclick = () => location.reload();
+}
+function renderOnboarding() {
+  if (inTelegram) { websiteHandoff('Завершіть налаштування на сайті'); return; }
+  root.innerHTML = `<main class="onboarding"><section class="setup-card">${logo}<h1>Підготуємо ваш простір</h1><p class="muted">${h(state.user.email)}. Три кроки — і можна братися за справи.</p><ol class="setup-steps"><li><h2>Увійдіть на сайт <span class="step-done">Готово</span></h2></li><li><h2>Підтвердьте email ${state.user.verified ? '<span class="step-done">Готово</span>' : ''}</h2><p>Відкрийте посилання в листі. Воно підтверджує, що пошта належить вам.</p>${!state.user.verified ? '<button id="resend-email">Надіслати лист ще раз</button> <button id="refresh-setup">Я підтвердив email</button>' : ''}</li><li><h2>Прив’яжіть Telegram</h2><p>Підтвердьте запит у Telegram, а потім поверніться сюди й перевірте акаунт. Дошки та завдання відкриються після прив’язки.</p>${state.user.verified ? '<form id="link-form" class="stack"><label>Пароль акаунта<input name="password" type="password" required autocomplete="current-password" maxlength="1024"></label><button type="submit" class="primary">Створити посилання прив’язки</button></form><div id="link-details" aria-live="polite"></div><button id="check-link" type="button">Перевірити підтвердження</button>' : '<p class="field-note">Спочатку підтвердьте email.</p>'}</li></ol><div class="error" role="alert"></div><button class="quiet" id="setup-logout">Вийти з акаунта</button></section></main>`;
+  document.querySelector('#resend-email')?.addEventListener('click', async e => { e.target.disabled = true; try { toast((await api('/resend-verification', 'POST', {})).message); } catch (error) { toast(error.message); } finally { e.target.disabled = false; } });
+  document.querySelector('#refresh-setup')?.addEventListener('click', async () => { try { state.user = (await api('/session')).user; if (state.user) await loadBoards(); else renderAuth(); } catch (e) { toast(e.message); } });
+  document.querySelector('#setup-logout').onclick = actions.logout;
+  bindTelegramLink(root);
+}
+async function checkTelegramLink(scope, quiet = false) {
+  try {
+    const p = (await api('/telegram/link/status')).pending;
+    if (!p?.telegram_id) { if (!quiet) toast('Запит ще не отримано. Відкрийте посилання прив’язки в Telegram.'); return; }
+    const details = scope.querySelector('#link-details');
+    if (!details || details.dataset.telegram === p.telegram_id) return;
+    details.dataset.telegram = p.telegram_id;
+    details.innerHTML = `<div class="link-details"><p>Прив’язати <strong>${h(p.telegram_name)}</strong><br>Telegram ID: ${h(p.telegram_id)}?</p><button id="confirm-link" class="primary">Так, це мій Telegram</button><p class="field-note">Якщо це інша людина, створіть нове посилання.</p></div>`;
+    details.querySelector('#confirm-link').onclick = async e => {
+      e.target.disabled = true;
+      try { await api('/telegram/link/confirm', 'POST', {}); state.user = (await api('/session')).user; if (modal.open) modal.close(); await loadBoards(); toast('Telegram прив’язано. Тепер відкрийте Mini App знову.'); }
+      catch (error) { toast(error.message); e.target.disabled = false; }
+    };
+  } catch (e) { if (!quiet) toast(e.message); }
+}
+function bindTelegramLink(scope) {
+  scope.querySelector('#link-form')?.addEventListener('submit', async e => {
+    e.preventDefault(); const button = e.target.querySelector('button'); button.disabled = true;
+    try {
+      const result = await api('/telegram/link', 'POST', { password: e.target.elements.password.value });
+      const details = scope.querySelector('#link-details'); delete details.dataset.telegram;
+      details.innerHTML = `<div class="link-details"><p>1. Відкрийте Telegram і підтвердьте запит.<br>2. Поверніться в цей браузер та перевірте акаунт.</p><a class="button-link" href="${h(result.url)}" target="_blank" rel="noopener noreferrer">Відкрити Telegram</a><p class="field-note">Посилання діє 10 хвилин. Підтвердження з’явиться тут автоматично.</p></div>`;
+    } catch (error) { toast(error.message); }
+    finally { e.target.elements.password.value = ''; button.disabled = false; }
+  });
+  scope.querySelector('#check-link')?.addEventListener('click', () => checkTelegramLink(scope));
+  checkTelegramLink(scope, true);
+}
+function requestTelegramMessages(button) {
+  if (!tg?.requestWriteAccess || tg.isVersionAtLeast && !tg.isVersionAtLeast('6.9')) { if (tg?.openTelegramLink) tg.openTelegramLink(document.body.dataset.botUrl); else window.open(document.body.dataset.botUrl, '_blank', 'noopener'); toast('Відкрийте бота й натисніть Start, щоб дозволити повідомлення.'); return; }
+  button.disabled = true;
+  tg.requestWriteAccess(async allowed => {
+    button.disabled = false;
+    if (!allowed) { toast('Дозвіл не надано. Планер продовжує працювати.'); return; }
+    if (!state.user) { toast('Дозвіл на повідомлення надано. Завершіть прив’язку в браузері.'); return; }
+    try { const p = await api('/notification-settings'); await api('/notification-settings', 'PATCH', { ...p, telegramPaused: false }); const checkbox = document.querySelector('[name=telegramPaused]'); if (checkbox) checkbox.checked = false; toast('Повідомлення Telegram дозволено. Нагадування обирайте в картках.'); } catch (e) { toast(e.message); }
+  });
 }
 function renderApp() {
   const b = state.board;
@@ -202,6 +254,22 @@ function openEditor(id) {
   state.editor = structuredClone(t);
   showDialog(`${dialogHead('Деталі завдання')}<form id="task-form" class="stack"><div class="error" role="alert"></div><label>Назва<input name="title" value="${h(t.title)}" required maxlength="240" autofocus></label><label>Опис<textarea name="description" maxlength="10000" placeholder="Що варто пам’ятати?">${h(t.description)}</textarea></label><div class="fields-row"><label>Пріоритет<select name="priority"><option value="normal">Звичайний</option><option value="high">Високий</option><option value="low">Низький</option></select></label><label>Дедлайн<input name="due" type="datetime-local" max="2099-12-31T23:59" value="${h(wallTime(t.due_at, state.user.timezone))}"></label></div><p class="field-note">Часовий пояс: ${h(state.user.timezone)}. Змінити його можна в налаштуваннях.</p><label id="dst-choice" hidden>Цей час повторюється через перехід годинника<select name="dst"><option value="">Оберіть перше чи друге входження</option><option value="0">Перше входження</option><option value="1">Друге входження</option></select></label><div><h3>Чекліст</h3><div id="check-items" class="checklist-items"></div><button class="quiet small" type="button" id="add-check">＋ Додати пункт</button></div><label>Перемістити до…<select name="column">${state.board.columns.map(c => `<option value="${h(c.id)}">${h(c.title)}</option>`).join('')}</select></label><div class="order-controls"><button type="button" id="task-up">На позицію вище</button><button type="button" id="task-down">На позицію нижче</button></div><p class="field-note">Переміщення та зміна порядку зберігаються кнопкою «Зберегти».</p><div class="form-actions"><button type="button" class="quiet danger" id="archive-task">Архівувати</button><button type="submit" class="primary">Зберегти</button></div></form>`, true);
   const form = document.querySelector('#task-form');
+  const reminder = t.reminder || { at: null, telegram: false, email: false };
+  form.querySelector('#dst-choice').insertAdjacentHTML('afterend', `<fieldset class="reminder-fields"><legend>Нагадати про справу</legend><p class="field-note">Одне нагадування у вибраний час, незалежно від дедлайну. Часовий пояс: ${h(state.user.timezone)}.</p><div class="channel-options"><label><input type="checkbox" name="remindTelegram" ${reminder.telegram ? 'checked' : ''}> Telegram</label><label><input type="checkbox" name="remindEmail" ${reminder.email ? 'checked' : ''}> Email</label></div><label>Коли нагадати<input name="remindAt" type="datetime-local" max="2099-12-31T23:59" value="${h(wallTime(reminder.at, state.user.timezone))}"></label><label id="reminder-dst" hidden>Цей час повторюється<select name="remindDst"><option value="">Оберіть входження</option><option value="0">Перше входження</option><option value="1">Друге входження</option></select></label><div class="reminder-presets"><button type="button" data-remind-minutes="15">Через 15 хв</button><button type="button" data-remind-minutes="60">Через годину</button><button type="button" id="clear-reminder" class="quiet">Вимкнути нагадування</button></div><p class="field-note">У Telegram дозвольте боту писати вам: відкрийте бота й натисніть Start або надайте дозвіл у Mini App. Архівування скасовує заплановане нагадування.</p><p id="reminder-status" class="field-note" aria-live="polite"></p></fieldset>`);
+  const reminderChanged = () => {
+    const candidates = form.elements.remindAt.value ? wallCandidates(form.elements.remindAt.value, state.user.timezone) : [];
+    form.querySelector('#reminder-dst').hidden = candidates.length !== 2;
+    return candidates;
+  };
+  form.elements.remindAt.oninput = () => { form.elements.remindDst.value = ''; reminderChanged(); };
+  if (reminderChanged().length === 2) form.elements.remindDst.value = String(reminderChanged().indexOf(reminder.at));
+  form.querySelectorAll('[data-remind-minutes]').forEach(button => button.onclick = () => { form.elements.remindAt.value = wallTime(Math.ceil(Date.now() / 60000) * 60 + Number(button.dataset.remindMinutes) * 60, state.user.timezone); form.elements.remindDst.value = ''; reminderChanged(); if (!form.elements.remindTelegram.checked && !form.elements.remindEmail.checked) form.elements.remindTelegram.checked = true; });
+  form.querySelector('#clear-reminder').onclick = () => { form.elements.remindAt.value = ''; form.elements.remindTelegram.checked = false; form.elements.remindEmail.checked = false; reminderChanged(); };
+  api(`/tasks/${id}/reminder`).then(data => {
+    if (!form.isConnected) return;
+    const labels = { pending: 'Заплановано', sending: 'Надсилаємо', sent: 'Передано до служби доставки', failed: 'Не вдалося надіслати', cancelled: 'Скасовано' };
+    form.querySelector('#reminder-status').textContent = data.deliveries.map(d => `${d.channel === 'email' ? 'Email' : 'Telegram'}: ${d.state === 'pending' && Number(d.attempts) > 0 ? 'Повторна спроба запланована' : labels[d.state] || d.state}${d.last_error === 'telegram_blocked' ? ' — дозвольте повідомлення та увімкніть канал у налаштуваннях' : ''}${d.last_error === 'inactive_or_paused' ? ' — канал призупинено або завдання вже неактивне' : ''}`).join(' · ');
+  }).catch(() => { if (form.isConnected) form.querySelector('#reminder-status').textContent = 'Не вдалося отримати стан доставки.'; });
   form.elements.priority.value = t.priority; form.elements.column.value = t.column_id;
   let moveDirection = 0;
   document.querySelector('#task-up').onclick = () => { moveDirection = -1; toast('Після збереження завдання стане на позицію вище.'); };
@@ -231,6 +299,13 @@ function openEditor(id) {
     if (candidates.length === 2 && form.elements.dst.value === '') { form.querySelector('.error').textContent = 'Оберіть входження часу під час переходу годинника.'; return; }
     const checklist = [...form.querySelectorAll('.checklist-row')].map(row => ({ text: row.querySelector('[type=text]').value.trim(), checked: row.querySelector('[type=checkbox]').checked })).filter(x => x.text);
     const payload = { version: t.version, title: form.elements.title.value.trim(), description: form.elements.description.value, priority: form.elements.priority.value, due_at: candidates.length ? candidates[candidates.length === 2 ? Number(form.elements.dst.value) : 0] : null, checklist };
+    const channels = { telegram: form.elements.remindTelegram.checked, email: form.elements.remindEmail.checked };
+    const reminderCandidates = reminderChanged();
+    if ((channels.telegram || channels.email) && (!reminderCandidates.length || reminderCandidates.length === 2 && form.elements.remindDst.value === '')) { form.querySelector('.error').textContent = 'Вкажіть час нагадування. Якщо годинник переводиться, оберіть входження або інший час.'; return; }
+    const selectedAt = reminderCandidates.length ? reminderCandidates[reminderCandidates.length === 2 ? Number(form.elements.remindDst.value) : 0] : null;
+    // Preserve stored seconds when an unchanged datetime-local field only displays minutes.
+    const reminderAt = form.elements.remindAt.value === wallTime(reminder.at, state.user.timezone) && (reminderCandidates.length !== 2 || selectedAt === Math.floor(reminder.at / 60) * 60) ? reminder.at : selectedAt;
+    payload.reminder = { at: channels.telegram || channels.email ? reminderAt : null, ...channels };
     const targetColumn = form.elements.column.value;
     if (targetColumn !== t.column_id || moveDirection) {
         const same = state.board.tasks.filter(x => x.column_id === targetColumn && x.archived_at === null).sort((a,b) => a.position - b.position);
@@ -256,25 +331,14 @@ async function archiveTask(id, archived, close = false) {
   if (result && archived) toast('Завдання в архіві.', async () => { if (state.board.id !== boardId) await selectBoard(boardId); await archiveTask(id, false); });
   else if (result) toast('Завдання відновлено.');
 }
-function settings() {
-  showDialog(`${dialogHead('Ваш акаунт')}<p class="small muted">${h(state.user.email)} · ${state.user.verified ? 'Email підтверджено' : 'Email ще не підтверджено'}</p><div class="error" role="alert"></div><form id="timezone-form" class="stack"><label>Часовий пояс<input name="timezone" list="timezones" value="${h(state.user.timezone)}" required maxlength="64"></label><datalist id="timezones">${['Europe/Warsaw','Europe/Kyiv','Europe/London','Europe/Berlin','America/New_York','Asia/Tokyo','Etc/UTC'].map(x => `<option>${x}</option>`).join('')}</datalist><button type="submit">Зберегти часовий пояс</button></form><section class="setting-block"><h3>Telegram</h3><p class="small muted">${state.user.telegramLinked ? 'Акаунт прив’язано. Відкрийте Mini App вашого бота — там будуть ці самі дошки.' : 'Один акаунт і ті самі завдання на всіх пристроях. Прив’язку потрібно підтвердити в цьому браузері.'}</p>${!state.user.telegramLinked && !inTelegram ? '<form id="link-form" class="stack"><label>Підтвердьте пароль<input name="password" type="password" required autocomplete="current-password" maxlength="1024"></label><button type="submit">Почати прив’язку Telegram</button></form><div id="link-details"></div><button class="quiet" id="check-link" type="button">Перевірити підтвердження</button>' : ''}</section><section class="setting-block"><button id="settings-logout" class="danger">Вийти з акаунта</button></section>`);
+async function settings() {
+  let preferences;
+  try { preferences = await api('/notification-settings'); } catch (e) { toast(e.message); return; }
+  showDialog(`${dialogHead('Ваш акаунт')}<p class="small muted">${h(state.user.email)} · Email підтверджено</p><div class="error" role="alert"></div><form id="timezone-form" class="stack"><label>Часовий пояс<input name="timezone" list="timezones" value="${h(state.user.timezone)}" required maxlength="64"></label><datalist id="timezones">${['Europe/Warsaw','Europe/Kyiv','Europe/London','Europe/Berlin','America/New_York','Asia/Tokyo','Etc/UTC'].map(x => `<option>${x}</option>`).join('')}</datalist><button type="submit">Зберегти часовий пояс</button></form><section class="setting-block"><h3>Telegram</h3><p class="small muted">Прив’язано Telegram ID: ${h(state.user.telegramId)}. Відкрийте Mini App — там будуть ці самі дошки.</p>${inTelegram ? '<button id="allow-telegram-messages">Дозволити повідомлення бота</button>' : `<a class="button-link" href="${h(document.body.dataset.botUrl)}" target="_blank" rel="noopener noreferrer">Відкрити бота</a><p class="field-note">Натисніть Start у чаті бота, щоб він міг надсилати особисті нагадування.</p>`}</section><section class="setting-block"><h3>Нагадування</h3><p class="small muted">Час і канали обирайте окремо в кожній картці. Тут можна призупинити всі повідомлення каналу. Нагадування, час яких минув під час паузи, не надсилаються заднім числом.</p><form id="notification-form" class="stack"><div class="channel-options"><label><input type="checkbox" name="telegramPaused" ${preferences.telegramPaused ? 'checked' : ''}> Пауза Telegram</label><label><input type="checkbox" name="emailPaused" ${preferences.emailPaused ? 'checked' : ''}> Пауза email</label></div><button type="submit">Зберегти сповіщення</button></form></section><section class="setting-block"><button id="settings-logout" class="danger">Вийти з акаунта</button></section>`);
   document.querySelector('#timezone-form').onsubmit = async e => { e.preventDefault(); const timezone = e.target.elements.timezone.value; const result = await change(() => api('/settings', 'PATCH', { timezone }), { close: true }); if (result) { state.user.timezone = timezone; renderApp(); } };
   document.querySelector('#settings-logout').onclick = actions.logout;
-  document.querySelector('#link-form')?.addEventListener('submit', async e => {
-    e.preventDefault();
-    const result = await change(() => api('/telegram/link', 'POST', { password: e.target.elements.password.value }));
-    e.target.elements.password.value = '';
-    if (result) document.querySelector('#link-details').innerHTML = `<div class="link-details"><p>1. Відкрийте Telegram і підтвердьте запит.<br>2. Поверніться сюди та перевірте акаунт.</p><a class="button-link" href="${h(result.url)}" target="_blank" rel="noopener noreferrer">Відкрити Telegram</a><p class="field-note">Посилання діє 10 хвилин.</p></div>`;
-  });
-  document.querySelector('#check-link')?.addEventListener('click', async () => {
-    try {
-      const result = await api('/telegram/link/status');
-      const p = result.pending;
-      if (!p?.telegram_id) { toast('Запит Telegram ще не отримано. Відкрийте посилання прив’язки.'); return; }
-      document.querySelector('#link-details').innerHTML = `<div class="link-details"><p>Прив’язати <strong>${h(p.telegram_name)}</strong><br>Telegram ID: ${h(p.telegram_id)}?</p><button id="confirm-link" class="primary">Так, це мій Telegram</button></div>`;
-      document.querySelector('#confirm-link').onclick = async () => { const result = await change(() => api('/telegram/link/confirm', 'POST', {}), { close: true }); if (result) { state.user.telegramLinked = true; renderApp(); toast('Telegram прив’язано. Відкрийте Mini App знову.'); } };
-    } catch (e) { modal.querySelector('.error').textContent = e.message; }
-  });
+  document.querySelector('#allow-telegram-messages')?.addEventListener('click', e => requestTelegramMessages(e.target));
+  document.querySelector('#notification-form').onsubmit = async e => { e.preventDefault(); const result = await change(() => api('/notification-settings', 'PATCH', { telegramPaused: e.target.elements.telegramPaused.checked, emailPaused: e.target.elements.emailPaused.checked })); if (result) toast('Налаштування сповіщень збережено.'); };
 }
 const actions = {
   'create-board': () => nameDialog('Нова дошка', 'Назва дошки', '', 120, title => api('/boards', 'POST', { title })),
@@ -299,13 +363,22 @@ let refreshing = false;
 async function sync() {
   if (!state.user || modal.open || state.saving || refreshing || document.hidden || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName)) return;
   refreshing = true;
-  try { await refresh(); state.error = ''; }
+  try {
+    if (!state.user.ready) {
+      const previous = JSON.stringify(state.user); state.user = (await api('/session')).user;
+      if (!state.user) renderAuth();
+      else if (previous !== JSON.stringify(state.user)) await loadBoards();
+      else if (!inTelegram && state.user.verified) await checkTelegramLink(root, true);
+    } else await refresh();
+    state.error = '';
+  }
   catch (e) { saveStatus('Не вдалося синхронізувати', true); }
   finally { refreshing = false; }
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(); });
 window.addEventListener('focus', sync);
 setInterval(sync, 20000);
+setInterval(() => { if (!inTelegram && state.user && !state.user.ready && state.user.verified && !document.hidden) checkTelegramLink(root, true); }, 3000);
 async function boot() {
   const fragment = new URLSearchParams(location.hash.slice(1));
   const verifyToken = fragment.get('verify'); resetToken = fragment.get('reset') || ''; deepTask = fragment.get('task') || '';
@@ -313,7 +386,8 @@ async function boot() {
   if (inTelegram) {
     tg.ready(); tg.expand(); tg.setHeaderColor?.('#f6f8f6');
     if (/^link_/.test(tg.initDataUnsafe?.start_param || '')) {
-      root.innerHTML = `<main class="loading">${logo}<h1>Прив’язка Telegram</h1><p class="small">Надішліть підтвердження в початковий браузер.</p><button id="claim-telegram" class="primary">Підтвердити мій Telegram</button><p id="telegram-message" class="small" role="status"></p></main>`;
+      root.innerHTML = `<main class="onboarding"><section class="setup-card">${logo}<h1>Прив’язка Telegram</h1><p>Підтвердьте Telegram, а потім поверніться в початковий браузер і натисніть «Так, це мій Telegram».</p><button id="claim-telegram" class="primary">Підтвердити мій Telegram</button><p id="telegram-message" class="small" role="status"></p><hr><h2>Особисті нагадування</h2><p class="small muted">За бажанням дозвольте боту писати вам. Самі нагадування вмикаються окремо в картках завдань.</p><button id="allow-telegram-messages">Дозволити повідомлення бота</button></section></main>`;
+      document.querySelector('#allow-telegram-messages').onclick = e => requestTelegramMessages(e.target);
       document.querySelector('#claim-telegram').onclick = async e => {
         e.target.disabled = true;
         try { const data = await api('/telegram/link/claim', 'POST', { initData: tg.initData }, true); document.querySelector('#telegram-message').textContent = data.message; }
@@ -321,7 +395,9 @@ async function boot() {
       };
       return;
     }
-    const data = await api('/telegram/auth', 'POST', { initData: tg.initData }, true);
+    let data;
+    try { data = await api('/telegram/auth', 'POST', { initData: tg.initData }, true); }
+    catch (error) { if (error.data?.code === 'telegram_unlinked') { websiteHandoff(); return; } throw error; }
     state.token = data.token; state.user = data.user;
     const signedStart = tg.initDataUnsafe?.start_param || '';
     if (/^task_[a-f0-9]{32}$/.test(signedStart)) deepTask = signedStart.slice(5);

@@ -29,6 +29,8 @@ Bearer — випадковий 256-bit токен, тільки hash у баз�
 
 Прив’язка: verified email + пароль у вебі → nonce → signed Telegram start_param → одноразовий claim → браузер показує name та числовий ID → явний confirm у тій самій вебсесії. Тільки confirm створює identity. Унікальні обмеження не дозволяють прив’язати Telegram до двох акаунтів або два Telegram до одного користувача. Підміна імені/email не зливає акаунти.
 
+Після реєстрації користувач бачить екран підготовки, а не дошки. `Auth::boardUser()` вимагає verified email і Telegram identity на кожному API дошки/картки. `/api/session` повертає `ready` та власний `telegramId`. Неприв’язаний Mini App веде на сайт; Telegram-first реєстрації немає.
+
 ## Транзакції та конфлікти
 
 Кожна зміна дошки першою SQL-командою збільшує board.revision з перевіркою власника. Це серіалізує writers на рядку дошки в PostgreSQL, а SQLite отримує write lock перед читанням версій. Потім читається поточна task.version, перевіряється очікувана версія, змінюються поля/колонка/порядок. Усе фіксується разом або відкочується. Порядок задається `before_id`, а не довіреним client position.
@@ -55,6 +57,8 @@ PATCH картки може містити column_id і before_id; редакт�
 | Telegram login | POST /api/telegram/auth |
 | Прив’язка | POST /api/telegram/link, /api/telegram/link/claim, /api/telegram/link/confirm |
 | Очікуваний Telegram ID | GET /api/telegram/link/status |
+| Пауза каналів | GET/PATCH /api/notification-settings |
+| Стан нагадування картки | GET /api/tasks/{id}/reminder |
 
 Приклад PATCH: `{"version":3,"title":"Оновлено","column_id":"…","before_id":null,"due_at":1796119200,"checklist":[{"text":"Крок","checked":false}]}`. Необов’язкові поля не змінюються. `due_at:null` прибирає дедлайн, `archived:true/false` архівує/відновлює.
 
@@ -66,7 +70,7 @@ PATCH картки може містити column_id і before_id; редакт�
 
 Після аварії між SMTP send і підтвердженням можливий повторний лист: exactly-once для мережевої доставки не обіцяється. Усі спроби завершено: оператор перевіряє `attempts >= 8 AND delivered_at IS NULL`, не друкуючи body у публічні логи. Перед production додати спостереження за backlog/failed mail і періодичне прибирання старих token/rate-limit/delivered rows.
 
-Telegram reminders ще не реалізовано. Для них потрібен окремий delivery outbox з унікальним ключем події, consent, timezone/тихі години, retry_after/429, відключення після 403 і нова оцінка актуальності події перед відправленням.
+Міграція 002 додає розклад картки, `notification_preference` та окрему `notification_delivery`. PATCH/POST картки приймає `reminder: {at: UTC_timestamp|null, telegram: bool, email: bool}`; відсутність поля не змінює розклад, обидва false вимикають нагадування. Новий/змінений час має бути в майбутньому. Поля й події записуються в тій самій транзакції, що й картка. `app:notify:deliver` надсилає Telegram/email, повторно перевіряє актуальність і адресата, обробляє 429/403 і lease. Повна семантика, гарантії та обмеження — у [NOTIFICATIONS.md](NOTIFICATIONS.md).
 
 ## Джерела
 

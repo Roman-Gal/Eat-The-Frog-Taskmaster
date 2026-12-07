@@ -121,3 +121,23 @@ h2 { letter-spacing: -.025em; }
   .title-row h1 { font-size: 26px; }
   .title-row .primary { font-size: .75rem; padding: .6rem; }
 }
+/* Account setup and task reminders */
+.onboarding { min-height: 100dvh; padding: 40px 20px; display: grid; place-items: center; background: var(--background, #f6f8f6); }
+.setup-card { width: min(100%, 640px); background: #fff; padding: 36px; border: 1px solid #e3e9e6; border-radius: 20px; box-shadow: 0 12px 40px #20312f08; }
+.setup-card > .brand { margin-bottom: 30px; }
+.setup-card p { line-height: 1.65; }
+.setup-card h1 { font-size: 30px; }
+.setup-card h2 { font-size: 19px; }
+.setup-steps { padding-left: 24px; }
+.setup-steps li { padding: 10px 0 20px 10px; }
+.step-done { color: #087f60; font-size: 13px; font-weight: normal; margin-left: 8px; }
+.setup-card .button-link { margin: 8px 0; }
+.reminder-fields { border: 1px solid #e3e9e6; border-radius: 12px; padding: 16px; margin: 8px 0; min-width: 0; }
+.reminder-fields legend { font-weight: bold; padding: 0 6px; }
+.channel-options, .reminder-presets { display: flex; flex-wrap: wrap; gap: 12px; margin: 12px 0; }
+.channel-options label { display: flex; flex-direction: row; align-items: center; gap: 8px; }
+.channel-options input[type=checkbox] { width: 18px; height: 18px; margin: 0; accent-color: #087f60; }
+.reminder-fields > label { display: grid; gap: 7px; }
+.reminder-fields [hidden] { display: none; }
+.reminder-presets button { font-size: 13px; }
+@media (max-width: 600px) { .onboarding { padding: 16px 10px; } .setup-card { padding: 24px 18px; } .setup-card h1 { font-size: 25px; } .reminder-fields { padding: 12px; } }

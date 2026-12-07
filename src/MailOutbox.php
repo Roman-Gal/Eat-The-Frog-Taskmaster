@@ -31,17 +31,7 @@ final class MailOutbox
             if (microtime(true) - $started >= 40) { break; }
             if (!$db->executeStatement('UPDATE mail_outbox SET lease_until = ?, attempts = attempts + 1 WHERE id = ? AND delivered_at IS NULL AND lease_until < ? AND available_at <= ? AND attempts = ? AND attempts < 8', [time() + 120, $row['id'], time(), time(), (int) $row['attempts']])) { continue; }
             try {
-                if ($this->environment !== 'prod' && str_starts_with($this->dsn, 'null:')) {
-                    $dir = $this->projectDir.'/var/mail';
-                    if (!is_dir($dir)) { mkdir($dir, 0700, true); }
-                    if (file_put_contents($dir.'/'.$row['id'].'.txt', 'To: '.$row['recipient']."\n".$row['body'], LOCK_EX) === false) { throw new \RuntimeException('Cannot write development mail.'); }
-                } else {
-                    $transport = Transport::fromDsn($this->dsn);
-                    if ($transport instanceof \Symfony\Component\Mailer\Transport\Smtp\SmtpTransport && $transport->getStream() instanceof \Symfony\Component\Mailer\Transport\Smtp\Stream\SocketStream) {
-                        $transport->getStream()->setTimeout(10);
-                    }
-                    (new Mailer($transport))->send((new Email())->from($this->from)->to($row['recipient'])->subject($row['subject'])->text($row['body']));
-                }
+                $this->sendText($row['id'], $row['recipient'], $row['subject'], $row['body']);
                 $db->update('mail_outbox', ['delivered_at' => time(), 'body' => '[delivered]', 'lease_until' => 0], ['id' => $row['id']]);
                 ++$sent;
             } catch (\Throwable) {
@@ -50,5 +40,18 @@ final class MailOutbox
             }
         }
         return ['delivered' => $sent, 'failed' => $failed];
+    }
+    public function sendText(string $id, string $recipient, string $subject, string $body): void
+    {
+        if (str_starts_with($this->dsn, 'null:')) {
+            if ($this->environment === 'prod') { throw new \RuntimeException('Real mail transport required.'); }
+            $dir = $this->projectDir.'/var/mail';
+            if (!is_dir($dir)) { mkdir($dir, 0700, true); }
+            if (file_put_contents($dir.'/'.$id.'.txt', 'To: '.$recipient."\nSubject: ".$subject."\n".$body, LOCK_EX) === false) { throw new \RuntimeException('Cannot write development mail.'); }
+            return;
+        }
+        $transport = Transport::fromDsn($this->dsn);
+        if ($transport instanceof \Symfony\Component\Mailer\Transport\Smtp\SmtpTransport && $transport->getStream() instanceof \Symfony\Component\Mailer\Transport\Smtp\Stream\SocketStream) { $transport->getStream()->setTimeout(10); }
+        (new Mailer($transport))->send((new Email())->from($this->from)->to($recipient)->subject($subject)->text($body));
     }
 }

@@ -60,14 +60,20 @@ cd /usr/home/RH-additional/apps/planner-service && /usr/local/bin/flock /usr/hom
 
 Після SMTP-помилки команда повертає non-zero, спроба записується з backoff. Після 8 невдалих спроб оператор розбирає чергу. SMTP body/token не виводити в публічні логи. Після доставки body стирається. Можливий повторний лист після аварії між відправленням і фіксацією delivered_at.
 
-Нагадувань Telegram у поточній версії немає; окремий cron для них ще не встановлюється.
+Для нагадувань використовується окремий job щохвилини:
+
+```sh
+/bin/sh /usr/home/RH-additional/apps/planner-service/current/tools/mydevil/notification-worker.sh >> /usr/home/RH-additional/apps/planner-service/shared/var/log/notification-worker.log 2>&1
+```
+
+Скрипт на поточному s93 використовує `/usr/bin/lockf -t 0` і окремий `shared/var/planner-notifications.lock`. Mail job також запускається через `current/tools/mydevil/mail-worker.sh`; наведений вище flock — загальний шаблон, фактичний хост перевірено для lockf. Зберігати всі чужі й старі cron entries. Не тестувати доставку фіктивними production-завданнями. Див. [семантику доставки](NOTIFICATIONS.md).
 
 ## Новий Telegram Mini App
 
 1. Створити окремого бота в BotFather. Старий bot token не використовувати.
 2. У BotFather налаштувати Main Mini App та HTTPS URL нового сайту. Вказати `TELEGRAM_BOT_USERNAME`, порожнє `TELEGRAM_APP_NAME=` і `TELEGRAM_BOT_TOKEN` лише в `.env.local` сервера. Для Main Mini App використовується `https://t.me/BOT_USERNAME?startapp=...`. Якщо створено окремий named app, вказати його фактичний short name; тоді посилання міститиме `/SHORT_NAME`.
 3. Налаштувати звичайну кнопку запуску Mini App командою `php84 bin/console app:telegram:setup --env=prod --no-debug`. Вона перевіряє бота, встановлює й читає назад menu button, не надсилаючи повідомлень. Для першого зрізу бот не потребує webhook: авторизація та прив’язка працюють через signed initData і API сервісу.
-4. У вебпланері підтвердити email, відкрити «Налаштування акаунта», ввести пароль і почати прив’язку.
+4. У вебпланері зареєструватися/увійти, підтвердити email, на екрані підготовки ввести пароль і почати прив’язку. Без цього дошки закриті.
 5. Відкрити посилання у Telegram, натиснути підтвердження. Повернутися в той самий браузер, натиснути «Перевірити підтвердження», звірити Telegram ID та завершити.
 6. Закрити Mini App, відкрити звичайною кнопкою знову. Перевірити ті самі дошки й переміщення в обидва боки. Зробити це в Telegram Web і на мобільному пристрої.
 

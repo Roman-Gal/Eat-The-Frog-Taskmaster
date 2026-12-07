@@ -1,22 +1,22 @@
 <?php
 namespace App\Controller;
-use App\{Auth, Boards, Database, Problem};
+use App\{Auth, Boards, Database, Problem, Reminders};
 use Symfony\Component\HttpFoundation\{JsonResponse, Request};
 use Symfony\Component\Routing\Attribute\Route;
 final class BoardController
 {
-    public function __construct(private Auth $auth, private Database $database, private Boards $boards) {}
+    public function __construct(private Auth $auth, private Database $database, private Boards $boards, private Reminders $reminders) {}
     #[Route('/api/boards', methods: ['GET'])]
     public function list(Request $request): JsonResponse
     {
-        $user = $this->auth->user($request);
+        $user = $this->auth->boardUser($request);
         return new JsonResponse(['boards' => $this->database->db->fetchAllAssociative('SELECT b.id, b.title, b.revision FROM board b JOIN workspace w ON w.id = b.workspace_id WHERE w.owner_id = ? ORDER BY b.created_at, b.id', [$user['id']])]);
     }
     #[Route('/api/boards', methods: ['POST'])]
     public function create(Request $request): JsonResponse
     {
         $this->auth->guard($request);
-        $user = $this->auth->user($request);
+        $user = $this->auth->boardUser($request);
         $this->auth->rate('create-board', $user['id'], 30, 3600);
         $title = Auth::text(Auth::body($request), 'title', 120);
         $id = Database::id();
@@ -28,20 +28,20 @@ final class BoardController
         return new JsonResponse($this->boards->snapshot($id, $user['id']), 201);
     }
     #[Route('/api/boards/{id}', methods: ['GET'])]
-    public function get(Request $request, string $id): JsonResponse { return new JsonResponse($this->boards->snapshot($id, $this->auth->user($request)['id'])); }
+    public function get(Request $request, string $id): JsonResponse { return new JsonResponse($this->boards->snapshot($id, $this->auth->boardUser($request)['id'])); }
     #[Route('/api/boards/{id}', methods: ['PATCH'])]
     public function rename(Request $request, string $id): JsonResponse
     {
         $this->auth->guard($request);
         $title = Auth::text(Auth::body($request), 'title', 120);
-        return new JsonResponse($this->boards->mutate($id, $this->auth->user($request)['id'], fn ($db) => $db->update('board', ['title' => $title], ['id' => $id])));
+        return new JsonResponse($this->boards->mutate($id, $this->auth->boardUser($request)['id'], fn ($db) => $db->update('board', ['title' => $title], ['id' => $id])));
     }
     #[Route('/api/boards/{id}/columns', methods: ['POST'])]
     public function column(Request $request, string $id): JsonResponse
     {
         $this->auth->guard($request);
         $title = Auth::text(Auth::body($request), 'title', 80);
-        return new JsonResponse($this->boards->mutate($id, $this->auth->user($request)['id'], function ($db) use ($id, $title) {
+        return new JsonResponse($this->boards->mutate($id, $this->auth->boardUser($request)['id'], function ($db) use ($id, $title) {
             $count = (int) $db->fetchOne('SELECT COUNT(*) FROM board_column WHERE board_id = ?', [$id]);
             if ($count >= 20) { throw new Problem(422, 'Максимум 20 колонок на дошці.'); }
             $db->insert('board_column', ['id' => Database::id(), 'board_id' => $id, 'title' => $title, 'position' => $count]);
@@ -52,7 +52,7 @@ final class BoardController
     {
         $this->auth->guard($request);
         $title = Auth::text(Auth::body($request), 'title', 80);
-        return new JsonResponse($this->boards->mutate($id, $this->auth->user($request)['id'], function ($db) use ($id, $columnId, $title) {
+        return new JsonResponse($this->boards->mutate($id, $this->auth->boardUser($request)['id'], function ($db) use ($id, $columnId, $title) {
             $this->boards->column($columnId, $id);
             $db->update('board_column', ['title' => $title], ['id' => $columnId]);
         }));
@@ -61,23 +61,25 @@ final class BoardController
     public function createTask(Request $request, string $id): JsonResponse
     {
         $this->auth->guard($request);
-        $user = $this->auth->user($request);
+        $user = $this->auth->boardUser($request);
         $this->auth->rate('create-task', $user['id'], 120, 600);
         $data = Auth::body($request);
         $columnId = Auth::text($data, 'column_id', 32);
-        $fields = $this->boards->fields($data);
+        $fields = $this->boards->fields($data) + $this->reminders->fields($data, $user['id']);
         $fields['title'] = Auth::text($data, 'title', 240);
-        return new JsonResponse($this->boards->mutate($id, $user['id'], function ($db) use ($id, $columnId, $fields) {
+        return new JsonResponse($this->boards->mutate($id, $user['id'], function ($db) use ($id, $user, $columnId, $fields) {
             $this->boards->column($columnId, $id);
             $position = (int) $db->fetchOne('SELECT COALESCE(MAX(position), -1) + 1 FROM task WHERE board_id = ? AND column_id = ? AND archived_at IS NULL', [$id, $columnId]);
-            $db->insert('task', $fields + ['id' => Database::id(), 'board_id' => $id, 'column_id' => $columnId, 'description' => '', 'priority' => 'normal', 'checklist' => '[]', 'position' => $position, 'created_at' => time()]);
+            $taskId = Database::id();
+            $db->insert('task', $fields + ['id' => $taskId, 'board_id' => $id, 'column_id' => $columnId, 'description' => '', 'priority' => 'normal', 'checklist' => '[]', 'position' => $position, 'created_at' => time()]);
+            $this->reminders->schedule($taskId, $user['id']);
         }), 201);
     }
     #[Route('/api/tasks/{id}', methods: ['PATCH'])]
     public function editTask(Request $request, string $id): JsonResponse
     {
         $this->auth->guard($request);
-        $user = $this->auth->user($request);
+        $user = $this->auth->boardUser($request);
         $data = Auth::body($request);
         $task = $this->boards->task($id, $user['id']);
         $fields = $this->boards->fields($data);
@@ -90,6 +92,7 @@ final class BoardController
         return new JsonResponse($this->boards->mutate($task['board_id'], $user['id'], function ($db) use ($id, $user, $data, $fields, $columnId, $beforeId) {
             $current = $this->boards->task($id, $user['id']);
             $this->boards->checkVersion($current, $data);
+            $fields += $this->reminders->fields($data, $user['id'], $current);
             if ($columnId !== null) {
                 if ($current['archived_at'] !== null || isset($fields['archived_at'])) { throw new Problem(422, 'Архівне завдання не можна переміщувати.'); }
                 $this->boards->column($columnId, $current['board_id']);
@@ -97,6 +100,7 @@ final class BoardController
                 $fields['position'] = -1;
             }
             $db->update('task', $fields + ['version' => (int) $current['version'] + 1], ['id' => $id]);
+            $this->reminders->schedule($id, $user['id'], $current);
             if ($columnId !== null) { $this->boards->reorder($current['board_id'], $columnId, $id, $beforeId); }
         }));
     }
@@ -104,7 +108,7 @@ final class BoardController
     public function move(Request $request, string $id): JsonResponse
     {
         $this->auth->guard($request);
-        $user = $this->auth->user($request);
+        $user = $this->auth->boardUser($request);
         $data = Auth::body($request);
         $task = $this->boards->task($id, $user['id']);
         $columnId = Auth::text($data, 'column_id', 32);

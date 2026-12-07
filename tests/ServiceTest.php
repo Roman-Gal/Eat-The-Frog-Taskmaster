@@ -25,11 +25,13 @@ final class ServiceTest extends WebTestCase
         $db = static::getContainer()->get(Database::class)->db;
         if ($testUrl !== null) {
             if ($db->fetchOne('SELECT current_database()') !== ltrim(parse_url($testUrl, PHP_URL_PATH), '/')) { throw new \RuntimeException('Unexpected test database.'); }
-            foreach (['mail_outbox', 'rate_limit', 'telegram_link', 'external_identity', 'access_token', 'auth_token', 'task', 'board_column', 'board', 'workspace', 'app_user'] as $table) {
+            foreach (['notification_delivery', 'notification_preference', 'mail_outbox', 'rate_limit', 'telegram_link', 'external_identity', 'access_token', 'auth_token', 'task', 'board_column', 'board', 'workspace', 'app_user'] as $table) {
                 $db->executeStatement('DROP TABLE IF EXISTS '.$table.' CASCADE');
             }
         }
-        foreach (explode(';', file_get_contents(dirname(__DIR__).'/migrations/001_initial.sql')) as $sql) { if (trim($sql)) $db->executeStatement($sql); }
+        foreach (glob(dirname(__DIR__).'/migrations/*.sql') as $file) {
+            foreach (explode(';', file_get_contents($file)) as $sql) { if (trim($sql)) $db->executeStatement($sql); }
+        }
     }
     protected function tearDown(): void
     {
@@ -53,7 +55,18 @@ final class ServiceTest extends WebTestCase
     {
         return $this->call('POST', '/api/register', ['email' => $email, 'password' => self::PASSWORD], 201);
     }
-    private function board(): array { return $this->call('POST', '/api/boards', ['title' => 'Моя дошка'], 201); }
+    private function board(): array
+    {
+        $user = $this->call('GET', '/api/session')['user'];
+        if (!$user['verified']) { $this->verify(); }
+        if (!$user['telegramLinked']) {
+            $link = $this->call('POST', '/api/telegram/link', ['password' => self::PASSWORD]);
+            parse_str(parse_url($link['url'], PHP_URL_QUERY), $query);
+            $this->call('POST', '/api/telegram/link/claim', ['initData' => $this->signed((int) hexdec(substr($user['id'], 0, 7)), $query['startapp'])]);
+            $this->call('POST', '/api/telegram/link/confirm', []);
+        }
+        return $this->call('POST', '/api/boards', ['title' => 'Моя дошка'], 201);
+    }
     private function task(array $board, string $title = 'Перше завдання'): array
     {
         return $this->call('POST', '/api/boards/'.$board['id'].'/tasks', ['title' => $title, 'column_id' => $board['columns'][0]['id']], 201);
@@ -198,7 +211,7 @@ final class ServiceTest extends WebTestCase
     {
         $this->register();
         $this->call('GET', '/api/boards', null, 401, 'invalid-token');
-        $this->call('GET', '/api/boards');
+        $this->call('GET', '/api/boards', null, 403);
     }
     public function testPasswordWhitespaceIsPreserved(): void
     {
@@ -270,5 +283,137 @@ final class ServiceTest extends WebTestCase
             self::assertSame('[delivered]', $database->db->fetchOne('SELECT body FROM mail_outbox WHERE id = ?', [$id]));
             self::assertFileExists(dirname(__DIR__).'/var/mail/'.$id.'.txt');
         } finally { @unlink(dirname(__DIR__).'/var/mail/'.$id.'.txt'); }
+    }
+    public function testWebsiteSetupIsRequiredBeforeBoardAccess(): void
+    {
+        $this->register();
+        $blocked = $this->call('GET', '/api/boards', null, 403);
+        self::assertSame('onboarding_required', $blocked['code']);
+        $this->call('POST', '/api/boards', ['title' => 'Blocked'], 403);
+        $this->verify();
+        self::assertFalse($this->call('GET', '/api/session')['user']['ready']);
+        $this->call('GET', '/api/boards', null, 403);
+        $this->board();
+        self::assertTrue($this->call('GET', '/api/session')['user']['ready']);
+    }
+    private function reminderTask(bool $telegram = true, bool $email = true): array
+    {
+        $this->register(); $board = $this->board();
+        return $this->call('POST', '/api/boards/'.$board['id'].'/tasks', ['title' => 'Піти в душ', 'column_id' => $board['columns'][0]['id'], 'reminder' => ['at' => time() + 600, 'telegram' => $telegram, 'email' => $email]], 201);
+    }
+    public function testReminderSendsBothChannelsOnceAndContentEditsDoNotResend(): void
+    {
+        $board = $this->reminderTask(); $task = $board['tasks'][0];
+        $database = new Database($_ENV['DATABASE_URL']); $fake = new RecordingNotifications(); $worker = new \App\Reminders($database, $fake);
+        self::assertSame(['sent' => 0, 'failed' => 0, 'cancelled' => 0], $worker->deliver(20, $task['reminder']['at'] - 1));
+        $updated = $this->call('PATCH', '/api/tasks/'.$task['id'], ['version' => $task['version'], 'title' => 'Підготуватися до сну', 'reminder' => $task['reminder']]);
+        self::assertSame(2, $worker->deliver(20, $task['reminder']['at'])['sent']);
+        self::assertCount(2, $fake->messages);
+        self::assertSame('Підготуватися до сну', $fake->messages[0][1]['title']);
+        $this->call('PATCH', '/api/tasks/'.$task['id'], ['version' => $updated['tasks'][0]['version'], 'description' => 'Новий опис', 'reminder' => $task['reminder']]);
+        self::assertSame(0, $worker->deliver(20, $task['reminder']['at'] + 10)['sent']);
+        self::assertCount(2, $this->call('GET', '/api/tasks/'.$task['id'].'/reminder')['deliveries']);
+    }
+    public function testReminderChangesAndArchiveCancelOldDeliveries(): void
+    {
+        $board = $this->reminderTask(); $t = $board['tasks'][0]; $at = $t['reminder']['at'];
+        $database = new Database($_ENV['DATABASE_URL']); $fake = new RecordingNotifications(); $worker = new \App\Reminders($database, $fake);
+        $board = $this->call('PATCH', '/api/tasks/'.$t['id'], ['version' => $t['version'], 'reminder' => ['at' => $at + 600, 'telegram' => false, 'email' => true]]);
+        self::assertSame(2, (int) $database->db->fetchOne("SELECT COUNT(*) FROM notification_delivery WHERE state = 'cancelled'"));
+        self::assertSame(0, $worker->deliver(20, $at)['sent']);
+        $this->call('PATCH', '/api/tasks/'.$t['id'], ['version' => $board['tasks'][0]['version'], 'archived' => true]);
+        self::assertSame(0, $worker->deliver(20, $at + 1200)['sent']);
+        self::assertSame(0, (int) $database->db->fetchOne("SELECT COUNT(*) FROM notification_delivery WHERE state = 'pending'"));
+    }
+    public function testReminderOwnershipAndInvalidTimeAreRejected(): void
+    {
+        $board = $this->reminderTask(); $t = $board['tasks'][0];
+        $this->call('PATCH', '/api/tasks/'.$t['id'], ['version' => $t['version'], 'reminder' => ['at' => time() - 10, 'telegram' => true, 'email' => false]], 422);
+        $this->call('PATCH', '/api/tasks/'.$t['id'], ['version' => $t['version'], 'reminder' => ['at' => null, 'telegram' => 'yes', 'email' => false]], 422);
+        $this->call('POST', '/api/logout', []); $this->register('bob@example.com'); $this->board();
+        $this->call('GET', '/api/tasks/'.$t['id'].'/reminder', null, 404);
+    }
+    public function testPausedAndChangedRecipientNeverReceiveQueuedMessages(): void
+    {
+        $board = $this->reminderTask(); $t = $board['tasks'][0];
+        $database = new Database($_ENV['DATABASE_URL']); $fake = new RecordingNotifications(); $worker = new \App\Reminders($database, $fake);
+        $this->call('PATCH', '/api/notification-settings', ['telegramPaused' => true, 'emailPaused' => false]);
+        $database->db->executeStatement('UPDATE app_user SET email = ?', ['different@example.com']);
+        self::assertSame(2, $worker->deliver(20, $t['reminder']['at'])['cancelled']);
+        self::assertCount(0, $fake->messages);
+        $this->call('PATCH', '/api/tasks/'.$t['id'], ['version' => $t['version'], 'reminder' => ['at' => time() + 1800, 'telegram' => true, 'email' => false]], 422);
+    }
+    public function testReminderRetryHonorsRateLimitAndBlockedBotPausesChannel(): void
+    {
+        $board = $this->reminderTask(true, false); $t = $board['tasks'][0]; $at = $t['reminder']['at'];
+        $database = new Database($_ENV['DATABASE_URL']); $fake = new RecordingNotifications(); $worker = new \App\Reminders($database, $fake);
+        $fake->failure = new \App\DeliveryFailure('telegram_rate_limited', false, 300);
+        self::assertSame(1, $worker->deliver(20, $at)['failed']);
+        self::assertSame(0, $worker->deliver(20, $at + 299)['failed']);
+        self::assertSame($at + 300, (int) $database->db->fetchOne('SELECT next_attempt_at FROM notification_delivery'));
+        $fake->failure = new \App\DeliveryFailure('telegram_blocked', true);
+        self::assertSame(1, $worker->deliver(20, $at + 300)['failed']);
+        self::assertTrue($this->call('GET', '/api/notification-settings')['telegramPaused']);
+        self::assertSame('failed', $database->db->fetchOne('SELECT state FROM notification_delivery'));
+        $fake->failure = null;
+        self::assertSame(0, $worker->deliver(20, $at + 1000)['sent']);
+    }
+    public function testReminderLeasePreventsParallelClaimAndRecoversExhaustedWork(): void
+    {
+        $board = $this->reminderTask(true, false); $at = $board['tasks'][0]['reminder']['at'];
+        $database = new Database($_ENV['DATABASE_URL']); $fake = new RecordingNotifications(); $worker = new \App\Reminders($database, $fake);
+        $database->db->executeStatement("UPDATE notification_delivery SET state = 'sending', lease_until = ?, attempts = 1", [$at + 120]);
+        self::assertSame(0, $worker->deliver(20, $at)['sent']);
+        $fake->onSend = function () use ($worker, $at) { self::assertSame(0, $worker->deliver(20, $at + 121)['sent']); };
+        self::assertSame(1, $worker->deliver(20, $at + 121)['sent']);
+        $database->db->executeStatement("UPDATE notification_delivery SET state = 'sending', lease_until = ?, attempts = 8", [$at]);
+        $worker->deliver(20, $at + 121);
+        self::assertSame('failed', $database->db->fetchOne('SELECT state FROM notification_delivery'));
+    }
+    public function testResumingChannelCancelsRemindersMissedDuringPause(): void
+    {
+        $board = $this->reminderTask(true, false); $t = $board['tasks'][0];
+        $this->call('PATCH', '/api/notification-settings', ['telegramPaused' => true, 'emailPaused' => false]);
+        $database = new Database($_ENV['DATABASE_URL']);
+        // Simulate the deadline passing while no worker was running.
+        $database->db->executeStatement('UPDATE notification_delivery SET scheduled_at = ?, next_attempt_at = ?', [time() - 10, time() - 10]);
+        $database->db->executeStatement('UPDATE task SET remind_at = ?', [time() - 10]);
+        $this->call('PATCH', '/api/notification-settings', ['telegramPaused' => false, 'emailPaused' => false]);
+        self::assertSame('cancelled', $database->db->fetchOne('SELECT state FROM notification_delivery'));
+        $fake = new RecordingNotifications();
+        self::assertSame(0, (new \App\Reminders($database, $fake))->deliver()['sent']);
+    }
+    public function testDevelopmentSenderBuildsDeepLinksWithoutExternalDelivery(): void
+    {
+        $mail = new \App\MailOutbox(new Database($_ENV['DATABASE_URL']), 'https://planner.example.test', 'planner@example.test', 'null://null', 'test', dirname(__DIR__));
+        $sender = new \App\NotificationSender($mail, self::BOT, 'planner_test_bot', '', 'https://planner.example.test', 'test', dirname(__DIR__));
+        $id = Database::id();
+        $delivery = ['id' => $id, 'channel' => 'telegram', 'recipient' => '1234567', 'scheduled_at' => 1796641200];
+        $task = ['id' => Database::id(), 'title' => 'Піти в душ', 'board_title' => 'Вечір', 'description' => 'Потім чайочок.', 'timezone' => 'Europe/Warsaw'];
+        try {
+            $sender->send($delivery, $task);
+            $payload = json_decode(file_get_contents(dirname(__DIR__).'/var/notifications/'.$id.'.json'), true, 512, JSON_THROW_ON_ERROR);
+            self::assertSame('1234567', $payload['chat_id']);
+            self::assertStringContainsString('Піти в душ', $payload['text']);
+            self::assertSame('https://t.me/planner_test_bot?startapp=task_'.$task['id'], $payload['reply_markup']['inline_keyboard'][0][0]['url']);
+            $delivery['channel'] = 'email'; $delivery['recipient'] = 'alice@example.test';
+            $sender->send($delivery, $task);
+            self::assertStringContainsString('https://planner.example.test/#task='.$task['id'], file_get_contents(dirname(__DIR__).'/var/mail/'.$id.'.txt'));
+        } finally {
+            @unlink(dirname(__DIR__).'/var/notifications/'.$id.'.json');
+            @unlink(dirname(__DIR__).'/var/mail/'.$id.'.txt');
+        }
+    }
+}
+final class RecordingNotifications implements \App\NotificationTransport
+{
+    public array $messages = [];
+    public ?\App\DeliveryFailure $failure = null;
+    public ?\Closure $onSend = null;
+    public function send(array $delivery, array $context): void
+    {
+        if ($this->onSend) { ($this->onSend)(); }
+        if ($this->failure) { throw $this->failure; }
+        $this->messages[] = [$delivery, $context];
     }
 }

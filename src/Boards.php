@@ -22,6 +22,8 @@ final class Boards
         foreach (['version', 'position', 'created_at'] as $key) { $task[$key] = (int) $task[$key]; }
         foreach (['due_at', 'archived_at'] as $key) { $task[$key] = $task[$key] !== null ? (int) $task[$key] : null; }
         $task['checklist'] = json_decode($task['checklist'], true, 16, JSON_THROW_ON_ERROR);
+        $task['reminder'] = ['at' => $task['remind_at'] !== null ? (int) $task['remind_at'] : null, 'telegram' => (bool) $task['reminder_telegram'], 'email' => (bool) $task['reminder_email']];
+        unset($task['remind_at'], $task['reminder_telegram'], $task['reminder_email'], $task['reminder_revision']);
         return $task;
     }
     public function mutate(string $id, string $userId, callable $operation): array

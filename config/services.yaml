@@ -4,7 +4,16 @@ services:
         autoconfigure: true
     App\:
         resource: '../src/'
-        exclude: '../src/{Kernel.php,Problem.php}'
+        exclude: '../src/{Kernel.php,Problem.php,DeliveryFailure.php}'
+    App\NotificationTransport: '@App\NotificationSender'
+    App\NotificationSender:
+        arguments:
+            $botToken: '%env(TELEGRAM_BOT_TOKEN)%'
+            $botUsername: '%env(TELEGRAM_BOT_USERNAME)%'
+            $appName: '%env(TELEGRAM_APP_NAME)%'
+            $appUrl: '%env(APP_URL)%'
+            $environment: '%kernel.environment%'
+            $projectDir: '%kernel.project_dir%'
     App\Database:
         arguments:
             $url: '%env(resolve:DATABASE_URL)%'
@@ -26,6 +35,8 @@ services:
     App\Controller\PageController:
         arguments:
             $environment: '%kernel.environment%'
+            $appUrl: '%env(APP_URL)%'
+            $botUsername: '%env(TELEGRAM_BOT_USERNAME)%'
     App\Command\TelegramSetupCommand:
         arguments:
             $botToken: '%env(TELEGRAM_BOT_TOKEN)%'

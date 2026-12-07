@@ -44,7 +44,7 @@ final class Telegram
     {
         $db = $this->database->db;
         $id = $db->fetchOne('SELECT user_id FROM external_identity WHERE provider = ? AND provider_user_id = ?', ['telegram', $telegram['id']]);
-        if (!$id) { throw new Problem(403, 'Цей Telegram-акаунт ще не прив’язано. Почніть прив’язку в налаштуваннях вебпланера.', ['code' => 'telegram_unlinked']); }
+        if (!$id) { throw new Problem(403, 'Спочатку увійдіть на сайт і прив’яжіть Telegram на екрані підготовки акаунта.', ['code' => 'telegram_unlinked']); }
         $token = Database::token();
         $db->insert('access_token', ['token_hash' => Database::hash($token), 'user_id' => $id, 'expires_at' => time() + 3600]);
         return ['token' => $token, 'expires_at' => time() + 3600, 'user' => $db->fetchAssociative('SELECT * FROM app_user WHERE id = ?', [$id])];

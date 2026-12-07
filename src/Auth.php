@@ -50,7 +50,13 @@ final class Auth
     public function publicUser(array $user): array
     {
         $linked = $this->database->db->fetchOne('SELECT provider_user_id FROM external_identity WHERE user_id = ? AND provider = ?', [$user['id'], 'telegram']);
-        return ['id' => $user['id'], 'email' => $user['email'], 'timezone' => $user['timezone'], 'verified' => $user['email_verified_at'] !== null, 'telegramLinked' => (bool) $linked];
+        return ['id' => $user['id'], 'email' => $user['email'], 'timezone' => $user['timezone'], 'verified' => $user['email_verified_at'] !== null, 'telegramLinked' => (bool) $linked, 'telegramId' => $linked ?: null, 'ready' => $user['email_verified_at'] !== null && (bool) $linked];
+    }
+    public function boardUser(Request $request): array
+    {
+        $user = $this->user($request);
+        if (!$this->publicUser($user)['ready']) { throw new Problem(403, 'Підтвердьте email і прив’яжіть Telegram на сайті, щоб відкрити дошки.', ['code' => 'onboarding_required']); }
+        return $user;
     }
     public function rate(string $scope, string $identifier, int $max = 8, int $seconds = 900): void
     {
