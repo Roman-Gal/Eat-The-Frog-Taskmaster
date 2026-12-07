@@ -2,7 +2,7 @@
 namespace App;
 final class NotificationSender implements NotificationTransport
 {
-    public function __construct(private MailOutbox $mail, private string $botToken, private string $botUsername, private string $appName, private string $appUrl, private string $environment, private string $projectDir) {}
+    public function __construct(private MailOutbox $mail, private string $botToken, private string $botUsername, private string $appName, private string $appUrl, private string $environment, private string $projectDir, private EmailActions $emailActions, private MailTemplate $templates) {}
     public function send(array $delivery, array $context): void
     {
         $date = (new \DateTimeImmutable('@'.$delivery['scheduled_at']))->setTimezone(new \DateTimeZone($context['timezone']))->format('d.m.Y H:i');
@@ -10,7 +10,12 @@ final class NotificationSender implements NotificationTransport
         if ($context['description'] !== '') { $text .= "\n\n".mb_substr($context['description'], 0, 600); }
         if ((int) ($context['reminder_repeat_minutes'] ?? 0)) { $text .= "\n\nПовтор кожні ".$context['reminder_repeat_minutes'].' хв — до вибору результату або вимкнення нагадування.'; }
         if ($delivery['channel'] === 'email') {
-            $this->mail->sendText($delivery['id'], $delivery['recipient'], mb_substr('Нагадування: '.$context['title'], 0, 200), $text."\n\nВідкрити завдання: ".rtrim($this->appUrl, '/').'/#task='.$context['id']."\n\nНагадування можна вимкнути в картці або призупинити в налаштуваннях акаунта.");
+            $open = rtrim($this->appUrl, '/').'/#task='.$context['id'];
+            $done = $this->emailActions->link($delivery, 'done'); $failed = $this->emailActions->link($delivery, 'failed');
+            $body = $context['description'] !== '' ? $context['description'] : 'Одна потрібна справа, до якої можна взятися зараз.';
+            if ((int) ($context['reminder_repeat_minutes'] ?? 0)) { $body .= "\n\nПовтор нагадування кожні ".$context['reminder_repeat_minutes'].' хвилин.'; }
+            $html = $this->templates->render($context['title'], $body, [['label' => "Жабу З'їджено", 'url' => $done, 'primary' => true], ['label' => 'Занадто Жирна Жаба', 'url' => $failed], ['label' => 'Відкрити завдання', 'url' => $open]], ['eyebrow' => 'Нагадування про справу', 'board' => $context['board_title'], 'date' => $date.' · '.$context['timezone'], 'resultActions' => true]);
+            $this->mail->sendText($delivery['id'], $delivery['recipient'], mb_substr('Нагадування: '.$context['title'], 0, 200), $text."\n\nЖабу З'їджено: ".$done."\nЗанадто Жирна Жаба: ".$failed."\nВідкрити завдання: ".$open."\n\nКнопки відкривають підтвердження результату. Посилання діють 7 днів.", $html);
             return;
         }
         $url = 'https://t.me/'.$this->botUsername.($this->appName !== '' ? '/'.$this->appName : '').'?startapp=task_'.$context['id'];

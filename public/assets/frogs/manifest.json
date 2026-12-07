@@ -1,0 +1,59 @@
+[
+  {
+    "id": "green-coffee",
+    "title": "Зелена жаба з кавою",
+    "path": "/assets/frog-coffee.png",
+    "alt": "Вредна зелена жаба з чашкою кави",
+    "role": "Основний знак"
+  },
+  {
+    "id": "yellow-fat",
+    "title": "Занадто Жирна Жаба",
+    "path": "/assets/fat-frog.png",
+    "alt": "Велика жовта вредна жаба",
+    "role": "Результат невиконання"
+  },
+  {
+    "id": "yellow-breathing",
+    "title": "Жовта жаба дихає",
+    "path": "/assets/fat-frog-breathing.svg",
+    "alt": "Жовта жаба роздуває міхур під підборіддям",
+    "role": "Завантаження й збереження"
+  },
+  {
+    "id": "purple-recline-left",
+    "title": "Фіолетова лежить — голова ліворуч",
+    "path": "/assets/frogs/purple-recline-left.png",
+    "alt": "Фіолетова лежить — голова ліворуч — худа вредна жаба з рожевими плямками",
+    "role": "Футер листів та ілюстрації",
+    "direction": "left",
+    "coffee": false
+  },
+  {
+    "id": "purple-recline-right",
+    "title": "Фіолетова лежить — голова праворуч",
+    "path": "/assets/frogs/purple-recline-right.png",
+    "alt": "Фіолетова лежить — голова праворуч — худа вредна жаба з рожевими плямками",
+    "role": "Футер листів та ілюстрації",
+    "direction": "right",
+    "coffee": false
+  },
+  {
+    "id": "purple-coffee-left",
+    "title": "Фіолетова з кавою — голова ліворуч",
+    "path": "/assets/frogs/purple-coffee-left.png",
+    "alt": "Фіолетова з кавою — голова ліворуч — худа вредна жаба з рожевими плямками",
+    "role": "Футер листів та ілюстрації",
+    "direction": "left",
+    "coffee": true
+  },
+  {
+    "id": "purple-coffee-right",
+    "title": "Фіолетова з кавою — голова праворуч",
+    "path": "/assets/frogs/purple-coffee-right.png",
+    "alt": "Фіолетова з кавою — голова праворуч — худа вредна жаба з рожевими плямками",
+    "role": "Футер листів та ілюстрації",
+    "direction": "right",
+    "coffee": true
+  }
+]

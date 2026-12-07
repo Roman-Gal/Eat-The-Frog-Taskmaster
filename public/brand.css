@@ -131,6 +131,19 @@ h2 { letter-spacing: -.025em; }
 .column-add-task { width: 100%; text-align: left; padding: 12px; margin-top: 8px; border: 1px dashed var(--line); }
 .column-order-actions button { flex: 1; }
 #task-form [hidden] { display: none; }
+.series-update { display: flex; align-items: start; gap: 8px; font-size: 13px; }
+.series-update input { width: auto; margin-top: 4px; }
+.email-result-frog { display: block; width: 180px; height: 180px; object-fit: contain; margin: 20px auto; }
+.frog-library { margin: 0; background: #f6f8f6; color: #20312f; font: 16px/1.6 'Zakon Text', Georgia, serif; }
+.frog-library main { max-width: 1180px; margin: auto; padding: 48px 24px; }
+.frog-library a { color: #087f60; }
+.frog-library h1 { font-size: clamp(30px, 5vw, 48px); line-height: 1.15; }
+.frog-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(280px,1fr)); gap: 22px; margin-top: 36px; }
+.frog-grid article { background: white; border: 1px solid #e3e9e6; border-radius: 14px; padding: 22px; }
+.frog-preview { height: 180px; background: #edf7f1; border-radius: 10px; padding: 12px; display: flex; align-items: center; justify-content: center; }
+.frog-preview img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.frog-grid h2 { font-size: 20px; }
+.frog-grid code { color: #75817f; font-size: 12px; overflow-wrap: anywhere; }
 .system-column-mark { font-size: 11px; opacity: .6; }
 .fat-frog-empty { display: block; width: 108px; height: 108px; object-fit: contain; margin: 8px auto 14px; }
 .column-empty > span { display: block; }

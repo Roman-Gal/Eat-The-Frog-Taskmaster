@@ -25,6 +25,9 @@ final class Boards
         $task['checklist'] = json_decode($task['checklist'], true, 16, JSON_THROW_ON_ERROR);
         $task['reminder'] = ['at' => $task['remind_at'] !== null ? (int) $task['remind_at'] : null, 'telegram' => (bool) $task['reminder_telegram'], 'email' => (bool) $task['reminder_email']];
         $task['reminder']['repeat_minutes'] = (int) $task['reminder_repeat_minutes'];
+        $series = $task['series_id'] ? $this->database->db->fetchAssociative('SELECT id, frequency, timezone, anchor_local, active, version, next_occurrence_at, next_generate_at FROM task_series WHERE id = ?', [$task['series_id']]) : false;
+        $task['recurrence'] = $series ? ['id' => $series['id'], 'frequency' => $series['active'] ? $series['frequency'] : 'none', 'timezone' => $series['timezone'], 'anchor_local' => $series['anchor_local'], 'version' => (int) $series['version'], 'next_at' => $series['active'] ? (int) $series['next_occurrence_at'] : null, 'appears_at' => $series['active'] ? (int) $series['next_generate_at'] : null] : null;
+        $task['occurrence_at'] = $task['occurrence_at'] === null ? null : (int) $task['occurrence_at'];
         unset($task['remind_at'], $task['reminder_telegram'], $task['reminder_email'], $task['reminder_revision'], $task['reminder_repeat_minutes']);
         return $task;
     }

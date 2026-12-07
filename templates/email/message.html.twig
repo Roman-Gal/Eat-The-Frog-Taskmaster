@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="uk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{ title }}</title>
+<style>@font-face{font-family:'Zakon Text';font-style:normal;font-weight:400;src:url('{{ appUrl }}/fonts/zakon/Zakon-Regular.ttf') format('truetype')}@font-face{font-family:'Zakon Text';font-style:normal;font-weight:700;src:url('{{ appUrl }}/fonts/zakon/Zakon-Bold.ttf') format('truetype')}@media(max-width:600px){.mail-card{padding:26px 22px!important}.mail-title{font-size:28px!important}.mail-wrap{padding:20px 10px!important}}a{color:#087f60}body,table,td,a{font-family:'Zakon Text',Georgia,'Times New Roman',serif}</style>
+<!--[if mso]><style>body,table,td,a{font-family:Georgia,'Times New Roman',serif!important}</style><![endif]-->
+</head><body style="margin:0;padding:0;background:#f6f8f6;color:#20312f;font-family:'Zakon Text',Georgia,serif">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0">{{ title }} · З'їжЖабу</div>
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f6f8f6"><tr><td class="mail-wrap" align="center" style="padding:36px 16px">
+<table role="presentation" width="580" cellspacing="0" cellpadding="0" style="width:100%;max-width:580px"><tr><td style="padding:0 12px 23px">
+<a href="{{ appUrl }}/" style="text-decoration:none;color:#20312f;font-size:27px;font-weight:bold">З'їжЖабу<span style="color:#087f60">.</span></a><br><span style="font-size:12px;color:#75817f;letter-spacing:1px">EatTheFrog · Спочатку жаба. Потім чайочок.</span>
+</td></tr><tr><td class="mail-card" style="background:#ffffff;border:1px solid #e3e9e6;border-top:5px solid #087f60;border-radius:16px;padding:36px">
+<p style="margin:0 0 14px;font-size:12px;letter-spacing:2px;color:#087f60;text-transform:uppercase">{{ meta.eyebrow|default('Ваш планер') }}</p>
+<h1 class="mail-title" style="font-size:32px;line-height:1.25;font-weight:700;margin:0 0 20px;overflow-wrap:anywhere">{{ title }}</h1>
+{% if meta.board is defined %}<p style="margin:0 0 22px;color:#75817f;font-size:14px;line-height:1.6">{{ meta.board }}<br>{{ meta.date }}</p>{% endif %}
+<div style="font-size:16px;line-height:1.8;white-space:normal;overflow-wrap:anywhere">{{ body|nl2br }}</div>
+{% if actions %}<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-top:24px">{% for action in actions %}<tr><td style="padding:0 0 12px"><a href="{{ action.url }}" style="display:block;padding:15px 20px;border:1px solid {{ action.primary|default(false) ? '#087f60' : '#e3e9e6' }};border-radius:8px;background:{{ action.primary|default(false) ? '#087f60' : '#edf7f1' }};color:{{ action.primary|default(false) ? '#ffffff' : '#20312f' }};text-decoration:none;text-align:center;font-size:16px;font-weight:bold">{{ action.label }}</a></td></tr>{% endfor %}</table>{% endif %}
+{% if meta.resultActions|default(false) %}<p style="font-size:12px;color:#75817f;line-height:1.7;margin:12px 0 0">Кнопка відкриє коротке підтвердження результату. Після підтвердження нагадування цієї картки зупиняться. Посилання діє 7 днів.</p>{% endif %}
+</td></tr><tr><td align="center" style="padding:30px 24px 0;background:#edf7f1;border-radius:0 0 16px 16px">
+<p style="margin:0 0 20px;color:#20312f;font-size:17px;line-height:1.7">Зробили справу. Можна видихнути.</p>
+<img src="cid:frog-footer" width="420" alt="Вредна худа фіолетова жаба з рожевими плямками лежить і чекає на чайочок" style="display:block;border:0;width:100%;max-width:420px;height:auto">
+</td></tr><tr><td align="center" style="padding:22px 18px;font-size:12px;line-height:1.8;color:#75817f">З'їжЖабу / EatTheFrog<br>Нагадування можна вимкнути в картці або призупинити в налаштуваннях.<br><a href="{{ appUrl }}/" style="color:#087f60">Відкрити планер</a></td></tr></table>
+</td></tr></table></body></html>

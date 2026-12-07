@@ -27,7 +27,7 @@ final class Reminders
         return $fields;
     }
     // Called inside the task transaction. Text edits and moves between active columns preserve the schedule.
-    public function schedule(string $taskId, string $userId, ?array $before = null, ?int $now = null): void
+    public function schedule(string $taskId, string $userId, ?array $before = null, ?int $now = null, bool $calendarOccurrence = false): void
     {
         $now ??= time();
         $db = $this->database->db;
@@ -44,9 +44,12 @@ final class Reminders
         $db->update('task', ['reminder_revision' => $revision], ['id' => $taskId]);
         if ($terminal || $task['archived_at'] !== null || $task['remind_at'] === null) { return; }
         $at = (int) $task['remind_at'];
+        if ($calendarOccurrence && $at < $now - 86400) { return; }
         if ($at <= $now) {
-            if (!(int) $task['reminder_repeat_minutes']) { return; }
-            $at = self::next($at, (int) $task['reminder_repeat_minutes'], $now);
+            if (!$calendarOccurrence) {
+                if (!(int) $task['reminder_repeat_minutes']) { return; }
+                $at = self::next($at, (int) $task['reminder_repeat_minutes'], $now);
+            }
         }
         if ($at > 4102444799) { return; }
         $user = $db->fetchAssociative('SELECT * FROM app_user WHERE id = ?', [$userId]);

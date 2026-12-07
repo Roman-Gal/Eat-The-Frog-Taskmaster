@@ -1,11 +1,11 @@
 <?php
 namespace App\Controller;
-use App\{Auth, Boards, Database, Problem, Reminders};
+use App\{Auth, Boards, Database, Problem, Reminders, TaskSeries};
 use Symfony\Component\HttpFoundation\{JsonResponse, Request};
 use Symfony\Component\Routing\Attribute\Route;
 final class BoardController
 {
-    public function __construct(private Auth $auth, private Database $database, private Boards $boards, private Reminders $reminders) {}
+    public function __construct(private Auth $auth, private Database $database, private Boards $boards, private Reminders $reminders, private TaskSeries $series) {}
     #[Route('/api/boards', methods: ['GET'])]
     public function list(Request $request): JsonResponse
     {
@@ -116,12 +116,13 @@ final class BoardController
         $columnId = Auth::text($data, 'column_id', 32);
         $fields = $this->boards->fields($data) + $this->reminders->fields($data, $user['id']);
         $fields['title'] = Auth::text($data, 'title', 240);
-        return new JsonResponse($this->boards->mutate($id, $user['id'], function ($db) use ($id, $user, $columnId, $fields) {
+        return new JsonResponse($this->boards->mutate($id, $user['id'], function ($db) use ($id, $user, $columnId, $fields, $data) {
             $this->boards->column($columnId, $id);
             $position = (int) $db->fetchOne('SELECT COALESCE(MAX(position), -1) + 1 FROM task WHERE board_id = ? AND column_id = ? AND archived_at IS NULL', [$id, $columnId]);
             $taskId = Database::id();
             $db->insert('task', $fields + ['id' => $taskId, 'board_id' => $id, 'column_id' => $columnId, 'description' => '', 'priority' => 'normal', 'checklist' => '[]', 'position' => $position, 'created_at' => time()]);
             $this->reminders->schedule($taskId, $user['id']);
+            $this->series->configure($taskId, $user['id'], $data);
         }), 201);
     }
     #[Route('/api/tasks/{id}', methods: ['PATCH'])]
@@ -151,6 +152,7 @@ final class BoardController
             $db->update('task', $fields + ['version' => (int) $current['version'] + 1], ['id' => $id]);
             $this->reminders->schedule($id, $user['id'], $current);
             if ($columnId !== null) { $this->boards->reorder($current['board_id'], $columnId, $id, $beforeId); }
+            $this->series->configure($id, $user['id'], $data);
         }));
     }
     #[Route('/api/tasks/{id}/move', methods: ['POST'])]

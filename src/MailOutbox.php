@@ -5,7 +5,7 @@ use Symfony\Component\Mailer\Transport;
 use Symfony\Component\Mime\Email;
 final class MailOutbox
 {
-    public function __construct(private Database $database, private string $appUrl, private string $from, private string $dsn, private string $environment, private string $projectDir) {}
+    public function __construct(private Database $database, private string $appUrl, private string $from, private string $dsn, private string $environment, private string $projectDir, private MailTemplate $templates, private FrogAssets $frogs) {}
     public function issue(array $user, string $purpose): void
     {
         $token = Database::token();
@@ -41,17 +41,23 @@ final class MailOutbox
         }
         return ['delivered' => $sent, 'failed' => $failed];
     }
-    public function sendText(string $id, string $recipient, string $subject, string $body): void
+    public function sendText(string $id, string $recipient, string $subject, string $body, ?string $html = null): void
     {
+        $html ??= $this->templates->plain($subject, $body);
+        $email = (new Email())->from($this->from)->to($recipient)->subject($subject)->text($body)->html($html);
+        $footer = $this->frogs->get('purple-recline-left');
+        $email->embedFromPath($this->projectDir.'/public'.$footer['path'], 'frog-footer', 'image/png');
         if (str_starts_with($this->dsn, 'null:')) {
             if ($this->environment === 'prod') { throw new \RuntimeException('Real mail transport required.'); }
             $dir = $this->projectDir.'/var/mail';
             if (!is_dir($dir)) { mkdir($dir, 0700, true); }
             if (file_put_contents($dir.'/'.$id.'.txt', 'To: '.$recipient."\nSubject: ".$subject."\n".$body, LOCK_EX) === false) { throw new \RuntimeException('Cannot write development mail.'); }
+            file_put_contents($dir.'/'.$id.'.html', str_replace('cid:frog-footer', rtrim($this->appUrl, '/').$footer['path'], $html), LOCK_EX);
+            file_put_contents($dir.'/'.$id.'.eml', $email->toString(), LOCK_EX);
             return;
         }
         $transport = Transport::fromDsn($this->dsn);
         if ($transport instanceof \Symfony\Component\Mailer\Transport\Smtp\SmtpTransport && $transport->getStream() instanceof \Symfony\Component\Mailer\Transport\Smtp\Stream\SocketStream) { $transport->getStream()->setTimeout(10); }
-        (new Mailer($transport))->send((new Email())->from($this->from)->to($recipient)->subject($subject)->text($body));
+        (new Mailer($transport))->send($email);
     }
 }

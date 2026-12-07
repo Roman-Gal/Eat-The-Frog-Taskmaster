@@ -44,6 +44,16 @@ services:
     App\TelegramTaskActions:
         arguments:
             $appUrl: '%env(APP_URL)%'
+    App\EmailActions:
+        arguments:
+            $secret: '%env(APP_SECRET)%'
+            $appUrl: '%env(APP_URL)%'
+    App\MailTemplate:
+        arguments:
+            $appUrl: '%env(APP_URL)%'
+    App\FrogAssets:
+        arguments:
+            $projectDir: '%kernel.project_dir%'
     App\Controller\PageController:
         arguments:
             $environment: '%kernel.environment%'

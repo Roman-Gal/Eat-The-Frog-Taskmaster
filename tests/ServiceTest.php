@@ -26,7 +26,7 @@ final class ServiceTest extends WebTestCase
         $db = static::getContainer()->get(Database::class)->db;
         if ($testUrl !== null) {
             if ($db->fetchOne('SELECT current_database()') !== ltrim(parse_url($testUrl, PHP_URL_PATH), '/')) { throw new \RuntimeException('Unexpected test database.'); }
-            foreach (['telegram_bot_update', 'telegram_browser_login', 'notification_delivery', 'notification_preference', 'mail_outbox', 'rate_limit', 'telegram_link', 'external_identity', 'access_token', 'auth_token', 'task', 'board_column', 'board', 'workspace', 'app_user'] as $table) {
+            foreach (['telegram_bot_update', 'telegram_browser_login', 'notification_delivery', 'notification_preference', 'mail_outbox', 'rate_limit', 'telegram_link', 'external_identity', 'access_token', 'auth_token', 'task', 'task_series', 'board_column', 'board', 'workspace', 'app_user'] as $table) {
                 $db->executeStatement('DROP TABLE IF EXISTS '.$table.' CASCADE');
             }
         }
@@ -285,14 +285,14 @@ final class ServiceTest extends WebTestCase
         $this->register();
         $database = static::getContainer()->get(Database::class);
         $id = $database->db->fetchOne('SELECT id FROM mail_outbox');
-        $bad = new \App\MailOutbox($database, 'http://localhost', 'planner@example.test', 'unsupported://invalid', 'test', dirname(__DIR__));
+        $bad = new \App\MailOutbox($database, 'http://localhost', 'planner@example.test', 'unsupported://invalid', 'test', dirname(__DIR__), static::getContainer()->get(\App\MailTemplate::class), static::getContainer()->get(\App\FrogAssets::class));
         self::assertSame(['delivered' => 0, 'failed' => 1], $bad->deliver());
         $row = $database->db->fetchAssociative('SELECT * FROM mail_outbox WHERE id = ?', [$id]);
         self::assertSame(1, (int) $row['attempts']);
         self::assertGreaterThan(time(), (int) $row['available_at']);
         self::assertSame(['delivered' => 0, 'failed' => 0], $bad->deliver());
         $database->db->update('mail_outbox', ['available_at' => time() - 1], ['id' => $id]);
-        $local = new \App\MailOutbox($database, 'http://localhost', 'planner@example.test', 'null://null', 'test', dirname(__DIR__));
+        $local = new \App\MailOutbox($database, 'http://localhost', 'planner@example.test', 'null://null', 'test', dirname(__DIR__), static::getContainer()->get(\App\MailTemplate::class), static::getContainer()->get(\App\FrogAssets::class));
         try {
             self::assertSame(['delivered' => 1, 'failed' => 0], $local->deliver());
             self::assertSame(['delivered' => 0, 'failed' => 0], $local->deliver());
@@ -593,6 +593,129 @@ final class ServiceTest extends WebTestCase
         $this->register(); $board = $this->board();
         return $this->call('POST', '/api/boards/'.$board['id'].'/tasks', ['title' => 'Піти в душ', 'column_id' => $board['columns'][0]['id'], 'reminder' => ['at' => time() + 600, 'telegram' => $telegram, 'email' => $email]], 201);
     }
+    private function monthlyTask(): array
+    {
+        $this->register(); $board = $this->board();
+        $at = (new \DateTimeImmutable('2031-01-31 09:00', new \DateTimeZone('Europe/Warsaw')))->getTimestamp();
+        return $this->call('POST', '/api/boards/'.$board['id'].'/tasks', ['title' => 'Передати показники', 'description' => 'Вода й електрика', 'column_id' => $board['columns'][0]['id'], 'due_at' => $at, 'checklist' => [['text' => 'Записати воду', 'checked' => true]], 'reminder' => ['at' => $at - 900, 'telegram' => true, 'email' => true], 'recurrence' => ['frequency' => 'monthly']], 201);
+    }
+    public function testCalendarCreatesIndependentMonthlyCardWithoutWaitingForPreviousResult(): void
+    {
+        $board = $this->monthlyTask(); $first = $board['tasks'][0]; $r = $first['recurrence'];
+        $db = new Database($_ENV['DATABASE_URL']); $fake = new RecordingNotifications(); $reminders = new \App\Reminders($db, $fake); $series = new \App\TaskSeries($db, new \App\Boards($db), $reminders);
+        $reminders->deliver(20, $first['reminder']['at']);
+        self::assertSame(0, $series->generate(20, $r['appears_at'] - 1));
+        self::assertSame(1, $series->generate(20, $r['appears_at']));
+        self::assertSame(0, $series->generate(20, $r['appears_at']));
+        $fresh = $this->call('GET', '/api/boards/'.$board['id']); self::assertCount(2, $fresh['tasks']);
+        $next = array_values(array_filter($fresh['tasks'], fn ($t) => $t['id'] !== $first['id']))[0];
+        self::assertSame($r['next_at'], $next['due_at']); self::assertSame($first['title'], $next['title']);
+        self::assertSame($first['description'], $next['description']); self::assertFalse($next['checklist'][0]['checked']);
+        self::assertSame($board['columns'][0]['id'], $next['column_id']);
+        self::assertSame($next['due_at'] - 900, $next['reminder']['at']);
+        self::assertSame(2, $reminders->deliver(20, $r['appears_at'])['sent']);
+        self::assertSame($board['columns'][0]['id'], array_values(array_filter($fresh['tasks'], fn ($t) => $t['id'] === $first['id']))[0]['column_id']);
+        self::assertSame('2031-03-31', (new \DateTimeImmutable('@'.$next['recurrence']['next_at']))->setTimezone(new \DateTimeZone('Europe/Warsaw'))->format('Y-m-d'));
+    }
+    public function testTaskResultAndArchiveDoNotStopCalendarButExplicitStopDoes(): void
+    {
+        $board = $this->monthlyTask(); $t = $board['tasks'][0];
+        $board = $this->call('POST', '/api/tasks/'.$t['id'].'/move', ['version' => $t['version'], 'column_id' => $board['columns'][1]['id']]);
+        $t = $board['tasks'][0]; self::assertSame('monthly', $t['recurrence']['frequency']);
+        $board = $this->call('PATCH', '/api/tasks/'.$t['id'], ['version' => $t['version'], 'archived' => true]); $t = $board['tasks'][0];
+        self::assertSame('monthly', $t['recurrence']['frequency']);
+        $board = $this->call('PATCH', '/api/tasks/'.$t['id'], ['version' => $t['version'], 'recurrence' => ['frequency' => 'none', 'version' => $t['recurrence']['version']]]);
+        self::assertSame('none', $board['tasks'][0]['recurrence']['frequency']);
+        $db = new Database($_ENV['DATABASE_URL']); $series = new \App\TaskSeries($db, new \App\Boards($db), new \App\Reminders($db, new RecordingNotifications()));
+        self::assertSame(0, $series->generate(20, $t['recurrence']['next_at']));
+        self::assertCount(1, $this->call('GET', '/api/boards/'.$board['id'])['tasks']);
+    }
+    public function testSeriesTemplateEditsAreExplicitAndStaleSeriesVersionRollsBackTask(): void
+    {
+        $board = $this->monthlyTask(); $t = $board['tasks'][0]; $r = $t['recurrence'];
+        $board = $this->call('PATCH', '/api/tasks/'.$t['id'], ['version' => $t['version'], 'title' => 'Лише ця картка', 'recurrence' => ['frequency' => 'monthly', 'version' => $r['version']]]); $t = $board['tasks'][0];
+        $db = new Database($_ENV['DATABASE_URL']);
+        self::assertSame('Передати показники', json_decode($db->db->fetchOne('SELECT template_json FROM task_series'), true)['title']);
+        $board = $this->call('PATCH', '/api/tasks/'.$t['id'], ['version' => $t['version'], 'title' => 'Для наступних місяців', 'recurrence' => ['frequency' => 'monthly', 'version' => $r['version'], 'update_template' => true]]); $t = $board['tasks'][0];
+        self::assertSame('Для наступних місяців', json_decode($db->db->fetchOne('SELECT template_json FROM task_series'), true)['title']);
+        $this->call('PATCH', '/api/tasks/'.$t['id'], ['version' => $t['version'], 'title' => 'Застарілий шаблон', 'recurrence' => ['frequency' => 'none', 'version' => $r['version']]], 409);
+        self::assertSame('Для наступних місяців', $this->call('GET', '/api/boards/'.$board['id'])['tasks'][0]['title']);
+        $this->call('POST', '/api/boards/'.$board['id'].'/tasks', ['title' => 'Без дати', 'column_id' => $board['columns'][0]['id'], 'recurrence' => ['frequency' => 'monthly']], 422);
+        self::assertCount(1, $this->call('GET', '/api/boards/'.$board['id'])['tasks']);
+    }
+    public function testMissedCalendarHistoryIsBoundedAndDoesNotSendOldReminders(): void
+    {
+        $board = $this->monthlyTask(); $t = $board['tasks'][0]; $db = new Database($_ENV['DATABASE_URL']);
+        $reminders = new \App\Reminders($db, new RecordingNotifications()); $series = new \App\TaskSeries($db, new \App\Boards($db), $reminders);
+        $reminders->deliver(20, $t['reminder']['at']);
+        $now = (new \DateTimeImmutable('2031-05-03', new \DateTimeZone('Europe/Warsaw')))->getTimestamp();
+        self::assertSame(2, $series->generate(2, $now)); self::assertSame(1, $series->generate(2, $now));
+        self::assertCount(4, $this->call('GET', '/api/boards/'.$board['id'])['tasks']);
+        self::assertSame(0, (int) $db->db->fetchOne("SELECT COUNT(*) FROM notification_delivery WHERE state IN ('pending','sending')"));
+    }
+    private function deliveredEmail(): array
+    {
+        $board = $this->reminderTask(false, true); $db = new Database($_ENV['DATABASE_URL']);
+        (new \App\Reminders($db, new RecordingNotifications()))->deliver(20, $board['tasks'][0]['reminder']['at']);
+        $delivery = $db->db->fetchAssociative('SELECT * FROM notification_delivery');
+        $links = static::getContainer()->get(\App\EmailActions::class);
+        $url = $links->link($delivery, 'done'); parse_str(parse_url($url, PHP_URL_FRAGMENT), $fragment);
+        return [$board, $delivery, $fragment['email-result']];
+    }
+    public function testEmailLinkPreviewIsReadOnlyAndAnonymousConfirmationIsSingleUse(): void
+    {
+        [$board,$delivery,$token] = $this->deliveredEmail(); $t = $board['tasks'][0];
+        $this->call('POST', '/api/logout', []);
+        $preview = $this->call('POST', '/api/email-actions/preview', ['token' => $token]); self::assertSame($t['title'], $preview['title']);
+        $db = new Database($_ENV['DATABASE_URL']); self::assertSame($t['column_id'], $db->db->fetchOne('SELECT column_id FROM task WHERE id = ?', [$t['id']]));
+        $this->browser->request('GET', '/api/email-actions/confirm?token='.$token); self::assertResponseStatusCodeSame(405);
+        $reply = $this->call('POST', '/api/email-actions/confirm', ['token' => $token]); self::assertSame('done', $reply['action']);
+        self::assertSame('done', $db->db->fetchOne('SELECT c.system_key FROM task t JOIN board_column c ON c.id = t.column_id WHERE t.id = ?', [$t['id']]));
+        $this->call('POST', '/api/email-actions/confirm', ['token' => $token], 410);
+        self::assertNull($this->call('GET', '/api/session')['user']);
+    }
+    public function testEmailActionRejectsTamperingExpiryCsrfAndChangedRecipient(): void
+    {
+        [$board,$delivery,$token] = $this->deliveredEmail();
+        $this->call('POST', '/api/email-actions/preview', ['token' => str_replace('.done.', '.failed.', $token)], 410);
+        $links = static::getContainer()->get(\App\EmailActions::class);
+        parse_str(parse_url($links->link($delivery, 'done', time() - 604801), PHP_URL_FRAGMENT), $expired);
+        $this->call('POST', '/api/email-actions/confirm', ['token' => $expired['email-result']], 410);
+        $this->browser->request('POST', '/api/email-actions/confirm', [], [], ['CONTENT_TYPE' => 'application/json'], json_encode(['token' => $token])); self::assertResponseStatusCodeSame(403);
+        $db = new Database($_ENV['DATABASE_URL']); $db->db->executeStatement('UPDATE app_user SET email = ?', ['other@example.test']);
+        $this->call('POST', '/api/email-actions/confirm', ['token' => $token], 410);
+        self::assertSame($board['columns'][0]['id'], $db->db->fetchOne('SELECT column_id FROM task'));
+    }
+    public function testEmailFailureStopsBothChannelsAndDoesNotStopCalendarSeries(): void
+    {
+        $board = $this->monthlyTask(); $t = $board['tasks'][0]; $db = new Database($_ENV['DATABASE_URL']);
+        (new \App\Reminders($db, new RecordingNotifications()))->deliver(20, $t['reminder']['at']);
+        $delivery = $db->db->fetchAssociative("SELECT * FROM notification_delivery WHERE channel = 'email'");
+        parse_str(parse_url(static::getContainer()->get(\App\EmailActions::class)->link($delivery, 'failed'), PHP_URL_FRAGMENT), $fragment);
+        $result = $this->call('POST', '/api/email-actions/confirm', ['token' => $fragment['email-result']]); self::assertSame('failed', $result['action']);
+        $fresh = $this->call('GET', '/api/boards/'.$board['id']); self::assertSame($board['columns'][2]['id'], $fresh['tasks'][0]['column_id']); self::assertSame('monthly', $fresh['tasks'][0]['recurrence']['frequency']);
+        $series = new \App\TaskSeries($db, new \App\Boards($db), new \App\Reminders($db, new RecordingNotifications()));
+        self::assertSame(1, $series->generate(20, $t['recurrence']['appears_at']));
+    }
+    public function testBrandedEmailHasInlineFrogHtmlTextActionsAndEscapesUserContent(): void
+    {
+        [$board,$delivery,$token] = $this->deliveredEmail();
+        $template = static::getContainer()->get(\App\MailTemplate::class); $frogs = static::getContainer()->get(\App\FrogAssets::class);
+        $html = $template->render('<script>назва</script>', '<img src=x onerror=alert(1)>', [['label' => "Жабу З'їджено", 'url' => 'https://planner.example.test/#email-result='.$token, 'primary' => true]], ['resultActions' => true]);
+        self::assertStringNotContainsString('<script>назва</script>', $html); self::assertStringContainsString('&lt;img', $html);
+        self::assertStringContainsString('Zakon Text', $html); self::assertStringContainsString('#087f60', $html); self::assertStringContainsString('Georgia', $html);
+        $mail = new \App\MailOutbox(new Database($_ENV['DATABASE_URL']), 'https://planner.example.test', 'planner@example.test', 'null://null', 'test', dirname(__DIR__), $template, $frogs);
+        $id = Database::id();
+        try {
+            $mail->sendText($id, 'alice@example.test', 'Тест шаблону', 'Plain text alternative', $html);
+            $raw = file_get_contents(dirname(__DIR__).'/var/mail/'.$id.'.eml');
+            self::assertStringContainsString('multipart/alternative', $raw); self::assertStringContainsString('multipart/related', $raw); self::assertStringContainsString('Content-ID:', $raw); self::assertStringContainsString('Content-Type: image/png', $raw);
+            self::assertStringContainsString('Plain text alternative', $raw);
+            self::assertCount(7, $frogs->all());
+            foreach ($frogs->all() as $asset) { self::assertFileExists(dirname(__DIR__).'/public'.$asset['path']); }
+        } finally { foreach (['txt','html','eml'] as $ext) { @unlink(dirname(__DIR__).'/var/mail/'.$id.'.'.$ext); } }
+        $this->browser->request('GET', '/frogs'); self::assertResponseIsSuccessful(); self::assertStringContainsString('purple-coffee-right', $this->browser->getResponse()->getContent());
+    }
     public function testReminderSendsBothChannelsOnceAndContentEditsDoNotResend(): void
     {
         $board = $this->reminderTask(); $task = $board['tasks'][0];
@@ -677,10 +800,10 @@ final class ServiceTest extends WebTestCase
     }
     public function testDevelopmentSenderBuildsDeepLinksWithoutExternalDelivery(): void
     {
-        $mail = new \App\MailOutbox(new Database($_ENV['DATABASE_URL']), 'https://planner.example.test', 'planner@example.test', 'null://null', 'test', dirname(__DIR__));
-        $sender = new \App\NotificationSender($mail, self::BOT, 'planner_test_bot', '', 'https://planner.example.test', 'test', dirname(__DIR__));
+        $mail = new \App\MailOutbox(new Database($_ENV['DATABASE_URL']), 'https://planner.example.test', 'planner@example.test', 'null://null', 'test', dirname(__DIR__), static::getContainer()->get(\App\MailTemplate::class), static::getContainer()->get(\App\FrogAssets::class));
+        $sender = new \App\NotificationSender($mail, self::BOT, 'planner_test_bot', '', 'https://planner.example.test', 'test', dirname(__DIR__), static::getContainer()->get(\App\EmailActions::class), static::getContainer()->get(\App\MailTemplate::class));
         $id = Database::id();
-        $delivery = ['id' => $id, 'channel' => 'telegram', 'recipient' => '1234567', 'scheduled_at' => 1796641200];
+        $delivery = ['id' => $id, 'channel' => 'telegram', 'recipient' => '1234567', 'scheduled_at' => 1796641200, 'reminder_revision' => 1];
         $task = ['id' => Database::id(), 'title' => 'Піти в душ', 'board_title' => 'Вечір', 'description' => 'Потім чайочок.', 'timezone' => 'Europe/Warsaw'];
         try {
             $sender->send($delivery, $task);
