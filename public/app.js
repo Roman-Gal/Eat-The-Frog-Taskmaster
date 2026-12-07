@@ -80,7 +80,13 @@ function renderAuth() {
   const title = register ? 'Створити акаунт З’їжЖабу' : forgot ? 'Відновлення пароля' : reset ? 'Новий пароль планера' : 'Увійти в З’їжЖабу';
   root.innerHTML = `<div class="auth-layout"><aside class="auth-intro">${logo}<div><h1>Спочатку жаба.<br><em>Потім чайочок.</em></h1><p>Жаба — це потрібна справа, до якої ніяк не зберетеся. Вона може бути простою й короткою. Як душ перед сном, коли вже вмостилися на дивані.</p><figure class="auth-mascot" aria-hidden="true"><img src="/assets/frog-coffee.png" width="230" height="230" alt=""><figcaption class="mascot-caption">Зробили справу.<br>Можна видихнути.</figcaption></figure></div><div class="footer-note">З'їжЖабу · EatTheFrog · У браузері та Telegram.</div></aside><main class="auth-main"><div class="auth-box"><h1>${title}</h1><p class="muted small">${register ? 'Створіть акаунт за email, підтвердьте пошту та підключіть Telegram для нагадувань.' : forgot ? 'Надішлемо посилання на вашу пошту.' : reset ? 'Встановіть пароль від 12 символів.' : 'Увійдіть за email і паролем планера або через уже підключений Telegram.'}</p>${!forgot && !reset ? '<p class="auth-concept">Ваша «жаба» — справа, яку треба зробити, але не хочеться. З неї й почніть.</p>' : ''}<form id="auth-form" class="stack"><div class="error" role="alert"></div>${reset ? '' : '<label>Email<input name="email" type="email" required maxlength="254" autocomplete="email" placeholder="you@example.com"></label>'}${forgot ? '' : `<label>${register ? 'Створіть пароль для планера' : reset ? 'Новий пароль планера' : 'Пароль планера'}<input name="password" type="password" required minlength="${register || reset ? '12' : '1'}" maxlength="1024" autocomplete="${register || reset ? 'new-password' : 'current-password'}" placeholder="${register || reset ? 'Щонайменше 12 символів' : 'Пароль від З’їжЖабу'}"></label>`}<button type="submit" class="primary">${register ? 'Створити акаунт' : forgot ? 'Надіслати посилання' : reset ? 'Зберегти пароль' : 'Увійти'}</button></form><p class="field-note">Пароль планера ви створюєте на цьому сайті. Пароль і коди входу в Telegram тут не потрібні.</p>${!register && !forgot && !reset ? '<div class="auth-alternative"><span>або</span><button type="button" id="telegram-login">Увійти через Telegram</button><p class="field-note">Для акаунта, до якого ви вже підключили Telegram. Підтвердження — у чаті бота.</p></div>' : ''}<div class="auth-foot">${register || forgot || reset ? 'Уже маєте акаунт? <button class="quiet" data-auth="login">Увійти</button>' : 'Вперше тут? <button class="quiet" data-auth="register">Створити акаунт</button>'}</div>${!register && !forgot && !reset ? '<button class="quiet muted" data-auth="forgot">Не пам’ятаю пароль</button>' : ''}${document.body.dataset.development === 'true' ? '<p class="footer-note">Локальна версія: листи доступні в var/mail після запуску app:mail:deliver.</p>' : ''}</div></main></div>`;
   root.querySelector('#telegram-login')?.addEventListener('click', startTelegramLogin);
-  root.querySelectorAll('[data-auth]').forEach(b => b.onclick = () => { state.mode = b.dataset.auth; renderAuth(); });
+  if (state.authNotice) {
+    const notice = document.createElement('p'); notice.className = 'auth-notice'; notice.setAttribute('role', 'status'); notice.textContent = state.authNotice;
+    root.querySelector('#auth-form').before(notice);
+  }
+  const alternative = root.querySelector('.auth-alternative');
+  if (alternative) alternative.before(root.querySelector('.auth-foot'));
+  root.querySelectorAll('[data-auth]').forEach(b => b.onclick = () => { state.authNotice = ''; state.mode = b.dataset.auth; renderAuth(); });
   document.querySelector('#auth-form').onsubmit = async event => {
     event.preventDefault();
     const form = event.target, button = form.querySelector('[type=submit]');
@@ -89,7 +95,7 @@ function renderAuth() {
     try {
       if (forgot) { const data = await api('/forgot-password', 'POST', values); toast(data.message); state.mode = 'login'; renderAuth(); }
       else if (reset) { await api('/reset-password', 'POST', { password: values.password, token: resetToken }); resetToken = ''; toast('Пароль змінено. Увійдіть з новим паролем.'); state.mode = 'login'; renderAuth(); }
-      else { const data = await api(register ? '/register' : '/login', 'POST', values); state.user = data.user; await loadBoards(); }
+      else { const data = await api(register ? '/register' : '/login', 'POST', values); state.authNotice = ''; state.user = data.user; await loadBoards(); }
     } catch (e) { form.querySelector('.error').textContent = e.message; }
     finally { button.disabled = false; }
   };
@@ -168,6 +174,10 @@ async function pollTelegramLogin() {
       if (state.browserLogin !== pending) return;
       state.browserLogin = null; clearInterval(telegramLoginTimer);
       state.user = signedIn.user; modal.close(); await loadBoards(); toast('Ви увійшли через Telegram.');
+    } else if (result.state === 'unlinked') {
+      state.browserLogin = null; clearInterval(telegramLoginTimer); modal.close();
+      state.mode = 'register'; state.authNotice = 'Цей Telegram ще не підключено. Створіть акаунт планера за email, підтвердьте пошту та натисніть «Підключити Telegram». Якщо акаунт уже є — оберіть «Увійти» нижче.';
+      renderAuth();
     } else if (result.state !== 'pending') {
       clearInterval(telegramLoginTimer);
       document.querySelector('#telegram-login-state').textContent = result.state === 'cancelled' ? 'Запит відхилено або скасовано. Закрийте вікно й почніть знову.' : 'Час очікування минув. Закрийте вікно й почніть знову.';
@@ -428,6 +438,7 @@ setInterval(sync, 20000);
 setInterval(() => { if (!inTelegram && state.user && !state.user.ready && state.user.verified && !document.hidden) checkTelegramLink(root, true); }, 3000);
 async function boot() {
   const fragment = new URLSearchParams(location.hash.slice(1));
+  if (fragment.has('register')) state.mode = 'register';
   const verifyToken = fragment.get('verify'); resetToken = fragment.get('reset') || ''; deepTask = fragment.get('task') || '';
   if (verifyToken || resetToken) history.replaceState(null, '', location.pathname);
   if (inTelegram) {

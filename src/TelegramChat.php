@@ -38,7 +38,11 @@ final class TelegramChat
             if ($row['approved_at'] !== null) { return $this->message((string) $id, 'Запит уже підтверджено. Поверніться до початкового браузера.'); }
             $identity = $db->fetchAssociative('SELECT u.* FROM external_identity e JOIN app_user u ON u.id = e.user_id WHERE e.provider = ? AND e.provider_user_id = ?', ['telegram', (string) $id]);
             if ($purpose === 'link' && $identity) { return $this->message((string) $id, 'Цей Telegram уже підключено до акаунта. Для входу оберіть на сайті «Увійти через Telegram». Інші акаунти автоматично не об’єднуються.'); }
-            if ($purpose === 'login' && (!$identity || $identity['email_verified_at'] === null)) { return $this->message((string) $id, 'Цей Telegram ще не підключено. Спочатку створіть акаунт або увійдіть за email на сайті, підтвердьте пошту й натисніть «Підключити Telegram».'); }
+            if ($purpose === 'login' && (!$identity || $identity['email_verified_at'] === null)) {
+                // Terminal, unauthenticated result for this browser challenge; never sign up implicitly.
+                $db->executeStatement('UPDATE telegram_browser_login SET telegram_id = ?, consumed_at = ? WHERE token_hash = ? AND consumed_at IS NULL AND user_id IS NULL', [(string) $id, time(), $hash]);
+                return $this->message((string) $id, 'Цей Telegram ще не підключено до акаунта планера. Поверніться на сайт — там відкриється форма створення акаунта. Якщо акаунт уже є, увійдіть за email. Потім підтвердьте пошту й натисніть «Підключити Telegram».', [[['text' => 'Створити акаунт на сайті', 'url' => rtrim($this->appUrl, '/').'/#register']], [['text' => 'Увійти за email', 'url' => rtrim($this->appUrl, '/').'/#login']]]);
+            }
             if ($purpose === 'link') {
                 $user = $db->fetchAssociative('SELECT * FROM app_user WHERE id = ?', [$row['user_id']]);
                 if (!$user || $user['email_verified_at'] === null) { return $this->message((string) $id, 'Спочатку підтвердьте email на сайті.'); }

@@ -31,8 +31,9 @@ final class TelegramChatController
     #[Route('/api/telegram/browser-login/status', methods: ['GET'])]
     public function status(Request $request): JsonResponse
     {
-        $row = $this->database->db->fetchAssociative('SELECT approved_at, consumed_at, expires_at FROM telegram_browser_login WHERE token_hash = ?', [$request->getSession()->get('telegram_login_challenge', '')]);
-        return new JsonResponse(['state' => !$row || (int) $row['expires_at'] <= time() ? 'expired' : ($row['consumed_at'] !== null ? 'cancelled' : ($row['approved_at'] !== null ? 'approved' : 'pending'))]);
+        $row = $this->database->db->fetchAssociative('SELECT approved_at, consumed_at, expires_at, telegram_id, user_id FROM telegram_browser_login WHERE token_hash = ?', [$request->getSession()->get('telegram_login_challenge', '')]);
+        $state = !$row || (int) $row['expires_at'] <= time() ? 'expired' : ($row['consumed_at'] !== null ? ($row['telegram_id'] !== null && $row['user_id'] === null ? 'unlinked' : 'cancelled') : ($row['approved_at'] !== null ? 'approved' : 'pending'));
+        return new JsonResponse(['state' => $state]);
     }
     #[Route('/api/telegram/browser-login/finish', methods: ['POST'])]
     public function finish(Request $request): JsonResponse

@@ -363,8 +363,12 @@ final class ServiceTest extends WebTestCase
         $this->bot(['message' => []], false);
         $login = $this->call('POST', '/api/telegram/browser-login', []);
         $reply = $this->botStart($login['url']);
-        self::assertArrayNotHasKey('reply_markup', $reply);
-        self::assertSame('pending', $this->call('GET', '/api/telegram/browser-login/status')['state']);
+        self::assertStringEndsWith('/#register', $reply['reply_markup']['inline_keyboard'][0][0]['url']);
+        self::assertStringEndsWith('/#login', $reply['reply_markup']['inline_keyboard'][1][0]['url']);
+        self::assertSame('unlinked', $this->call('GET', '/api/telegram/browser-login/status')['state']);
+        $this->call('POST', '/api/telegram/browser-login/finish', ['challengeId' => $login['challengeId']], 410);
+        $repeat = $this->botStart($login['url']);
+        self::assertStringContainsString('застаріло', $repeat['text']);
         self::assertSame(0, (int) static::getContainer()->get(Database::class)->db->fetchOne('SELECT COUNT(*) FROM app_user'));
         $this->call('POST', '/api/telegram/browser-login/cancel', ['challengeId' => $login['challengeId']]);
         self::assertSame('expired', $this->call('GET', '/api/telegram/browser-login/status')['state']);

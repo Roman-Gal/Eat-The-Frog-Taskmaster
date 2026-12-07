@@ -26,7 +26,7 @@
 
 ## Чесна межа готовності
 
-Сервіс розгорнуто на [planner.rh-additional.usermd.net](https://planner.rh-additional.usermd.net/) з окремою PostgreSQL-базою, SMTP та [@MiniCrmTelegramBot](https://t.me/MiniCrmTelegramBot). Перевірено HTTPS, production-конфігурацію, захист приватних файлів, cookies та SMTP STARTTLS/auth. Поточний набір: 28 інтеграційних тестів / 433 перевірки; production DB у тестах не використовується. Telegram-тести використовують підписані синтетичні initData з несправжнім bot token; доставка — recording transport без зовнішніх повідомлень. Жива прив’язка власного Telegram і отримання повідомлення на власних пристроях залишаються приймальною перевіркою користувача.
+Сервіс розгорнуто на [planner.rh-additional.usermd.net](https://planner.rh-additional.usermd.net/) з окремою PostgreSQL-базою, SMTP та [@MiniCrmTelegramBot](https://t.me/MiniCrmTelegramBot). Перевірено HTTPS, production-конфігурацію, захист приватних файлів, cookies та SMTP STARTTLS/auth. Поточний набір: 28 інтеграційних тестів / 439 перевірок; production DB у тестах не використовується. Telegram-тести використовують підписані синтетичні initData з несправжнім bot token; доставка — recording transport без зовнішніх повідомлень. Жива прив’язка власного Telegram і отримання повідомлення на власних пристроях залишаються приймальною перевіркою користувача.
 
 Наступні можливості: тихі години, повторення, голосові повідомлення, телефонні дзвінки через окремого провайдера, безпечна зміна email/Telegram та об’єднання акаунтів. Боти не можуть починати Telegram-дзвінок; поточні канали — текст Telegram та email. Мітки, команди, ролі, коментарі й оплата не входять у цей зріз.
 
