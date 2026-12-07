@@ -88,3 +88,11 @@ PATCH картки може містити column_id і before_id; редакт�
 - [Symfony PasswordHasher](https://symfony.com/doc/7.4/security/passwords.html)
 - [Telegram: перевірка Mini App initData](https://core.telegram.org/bots/webapps#validating-data-received-via-the-mini-app)
 - [Telegram Stars](https://core.telegram.org/bots/payments-stars)
+
+## Повтори й результати (7 грудня 2026)
+
+Міграція 004 додає nullable system_key колонки з унікальністю (board_id,system_key), reminder_repeat_minutes (0/5/15/30/60) й delivery_count. Міграція 005 переносить незмінені старі «До роботи»/«Готово» в ролі new/done і додає відсутні ролі. Усі додаткові/перейменовані колонки та картки зберігаються; старе «У роботі» залишається додатковою колонкою. Нові дошки отримують рівно три системні колонки. SQL і PHP data migrations виконує один версійований механізм у транзакціях.
+
+API reminder додає repeat_minutes; відсутність поля зберігає поточний інтервал, для нової картки — 0. Вимкнення обох каналів обнуляє інтервал. На переміщенні у done/failed черга скасовується; відновлення активного стану починає нове покоління. Custom-колонку з картками також можна видалити з перенесенням у результат — це зупиняє відповідні нагадування.
+
+Telegram callback_data містить дію й випадковий delivery.id (менше 64 байтів). Доступ перевіряється через поточну identity, власника, verified email, приватний чат, доставлену подію й reminder_revision. Результат, task.version, board.revision і скасування обох каналів змінюються атомарно. Кнопки старого покоління не діють після нового розкладу, архівування або повернення до виконання.

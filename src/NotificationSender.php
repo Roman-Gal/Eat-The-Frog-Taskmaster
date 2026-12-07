@@ -8,12 +8,15 @@ final class NotificationSender implements NotificationTransport
         $date = (new \DateTimeImmutable('@'.$delivery['scheduled_at']))->setTimezone(new \DateTimeZone($context['timezone']))->format('d.m.Y H:i');
         $text = "Нагадування про справу\n\n".$context['title']."\nДошка: ".$context['board_title']."\n".$date.' · '.$context['timezone'];
         if ($context['description'] !== '') { $text .= "\n\n".mb_substr($context['description'], 0, 600); }
+        if ((int) ($context['reminder_repeat_minutes'] ?? 0)) { $text .= "\n\nПовтор кожні ".$context['reminder_repeat_minutes'].' хв — до вибору результату або вимкнення нагадування.'; }
         if ($delivery['channel'] === 'email') {
             $this->mail->sendText($delivery['id'], $delivery['recipient'], mb_substr('Нагадування: '.$context['title'], 0, 200), $text."\n\nВідкрити завдання: ".rtrim($this->appUrl, '/').'/#task='.$context['id']."\n\nНагадування можна вимкнути в картці або призупинити в налаштуваннях акаунта.");
             return;
         }
         $url = 'https://t.me/'.$this->botUsername.($this->appName !== '' ? '/'.$this->appName : '').'?startapp=task_'.$context['id'];
         $payload = ['chat_id' => $delivery['recipient'], 'text' => $text, 'reply_markup' => ['inline_keyboard' => [[['text' => 'Відкрити завдання', 'url' => $url]]]]];
+        $payload['reply_markup']['inline_keyboard'][] = [['text' => "✅ Жабу З'їджено", 'callback_data' => 'frog:done:'.$delivery['id']]];
+        $payload['reply_markup']['inline_keyboard'][] = [['text' => '🐸 Занадто Жирна Жаба', 'callback_data' => 'frog:failed:'.$delivery['id']]];
         // Development never contacts real Telegram recipients.
         if ($this->environment !== 'prod') {
             $dir = $this->projectDir.'/var/notifications';

@@ -37,6 +37,13 @@ services:
             $secret: '%env(APP_SECRET)%'
             $appUrl: '%env(APP_URL)%'
             $botUsername: '%env(TELEGRAM_BOT_USERNAME)%'
+    App\TelegramBot:
+        arguments:
+            $botToken: '%env(TELEGRAM_BOT_TOKEN)%'
+            $environment: '%kernel.environment%'
+    App\TelegramTaskActions:
+        arguments:
+            $appUrl: '%env(APP_URL)%'
     App\Controller\PageController:
         arguments:
             $environment: '%kernel.environment%'

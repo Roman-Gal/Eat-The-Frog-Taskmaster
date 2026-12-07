@@ -2,7 +2,7 @@
 namespace App;
 final class TelegramChat
 {
-    public function __construct(private Database $database, private string $secret, private string $appUrl, private string $botUsername) {}
+    public function __construct(private Database $database, private string $secret, private string $appUrl, private string $botUsername, private TelegramTaskActions $taskActions) {}
     public function webhookSecret(): string { return hash_hmac('sha256', 'telegram-webhook-v1', $this->secret); }
     public function chatUrl(string $purpose, string $nonce): string
     {
@@ -14,7 +14,7 @@ final class TelegramChat
     public function handle(array $update): array
     {
         if (!is_int($update['update_id'] ?? null)) { throw new Problem(400, 'Некоректне оновлення Telegram.'); }
-        return $this->database->db->transactional(function ($db) use ($update) {
+        $reply = $this->database->db->transactional(function ($db) use ($update) {
             if (!$db->executeStatement('INSERT INTO telegram_bot_update (update_id, created_at) VALUES (?, ?) ON CONFLICT (update_id) DO NOTHING', [$update['update_id'], time()])) { return ['ok' => true]; }
             $db->executeStatement('DELETE FROM telegram_bot_update WHERE created_at < ?', [time() - 604800]);
             $callback = $update['callback_query'] ?? null;
@@ -22,7 +22,7 @@ final class TelegramChat
             $from = $callback['from'] ?? $message['from'] ?? null;
             $id = $from['id'] ?? null;
             if (!is_int($id) || $id <= 0 || $id > 4503599627370495 || ($from['is_bot'] ?? false) || ($message['chat']['type'] ?? '') !== 'private' || ($message['chat']['id'] ?? null) !== $id) { return ['ok' => true]; }
-            if (is_array($callback)) { return $this->approve($callback, (string) $id); }
+            if (is_array($callback)) { return is_string($callback['data'] ?? null) && str_starts_with($callback['data'], 'frog:') ? $this->taskActions->handle($callback, (string) $id) : $this->approve($callback, (string) $id); }
             if ((int) ($message['date'] ?? 0) < time() - 600) { return ['ok' => true]; }
             $text = $message['text'] ?? '';
             if (!is_string($text)) { return ['ok' => true]; }
@@ -56,6 +56,7 @@ final class TelegramChat
             $text = $action.' '.$email."?\n\nКод на сайті: ".$row['browser_code']."\nПереконайтеся, що код збігається з кодом у вашому браузері. Підтверджуйте лише власний запит. Пароль Telegram вводити не потрібно.";
             return $this->message((string) $id, $text, [[['text' => $purpose === 'link' ? 'Так, підключити Telegram' : 'Так, увійти на сайт', 'callback_data' => ($purpose === 'link' ? 'link:' : 'login:').$nonce]], [['text' => 'Це не мій запит', 'callback_data' => 'deny:'.$nonce]]]);
         });
+        return $this->taskActions->finish($reply);
     }
     private function approve(array $callback, string $telegramId): array
     {

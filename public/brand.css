@@ -131,6 +131,12 @@ h2 { letter-spacing: -.025em; }
 .column-add-task { width: 100%; text-align: left; padding: 12px; margin-top: 8px; border: 1px dashed var(--line); }
 .column-order-actions button { flex: 1; }
 #task-form [hidden] { display: none; }
+.system-column-mark { font-size: 11px; opacity: .6; }
+.fat-frog-empty { display: block; width: 108px; height: 108px; object-fit: contain; margin: 8px auto 14px; }
+.column-empty > span { display: block; }
+.save-state.is-loading { display: inline-flex; align-items: center; gap: 6px; }
+.save-state.is-loading::before { content: ''; display: inline-block; width: 30px; height: 30px; background: url('/assets/fat-frog-breathing.svg') center / contain no-repeat; }
+@media (prefers-reduced-motion: reduce) { .save-state.is-loading::before { background-image: url('/assets/fat-frog.png'); } }
 .auth-alternative { border-top: 1px solid var(--line); padding-top: 16px; margin-top: 20px; text-align: center; }
 .auth-notice { padding: 14px; margin: 16px 0; border-left: 3px solid var(--green); background: var(--pale); color: var(--ink); font-size: 14px; line-height: 1.65; }
 .auth-alternative > span { display: block; color: var(--muted); margin-bottom: 12px; }

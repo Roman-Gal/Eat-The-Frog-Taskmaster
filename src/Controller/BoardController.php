@@ -23,7 +23,7 @@ final class BoardController
         $this->database->db->transactional(function ($db) use ($user, $title, $id) {
             $workspace = $db->fetchOne('SELECT id FROM workspace WHERE owner_id = ?', [$user['id']]);
             $db->insert('board', ['id' => $id, 'workspace_id' => $workspace, 'title' => $title, 'created_at' => time()]);
-            foreach (['До роботи', 'У роботі', 'Готово'] as $i => $name) { $db->insert('board_column', ['id' => Database::id(), 'board_id' => $id, 'title' => $name, 'position' => $i]); }
+            foreach (Boards::SYSTEM_COLUMNS as $key => $name) { $db->insert('board_column', ['id' => Database::id(), 'board_id' => $id, 'title' => $name, 'system_key' => $key, 'position' => array_search($key, array_keys(Boards::SYSTEM_COLUMNS), true)]); }
         });
         return new JsonResponse($this->boards->snapshot($id, $user['id']), 201);
     }
@@ -83,8 +83,9 @@ final class BoardController
         $data = Auth::body($request);
         $revision = Boards::revision($data);
         $targetId = isset($data['target_column_id']) ? Auth::text($data, 'target_column_id', 32) : null;
-        return new JsonResponse($this->boards->mutate($id, $user['id'], function ($db) use ($id, $columnId, $targetId) {
+        return new JsonResponse($this->boards->mutate($id, $user['id'], function ($db) use ($id, $user, $columnId, $targetId) {
             $this->boards->column($columnId, $id);
+            if ($db->fetchOne('SELECT system_key FROM board_column WHERE id = ?', [$columnId]) !== null) { throw new Problem(422, 'Це системна колонка. Її не можна видалити.'); }
             $ids = $db->fetchFirstColumn('SELECT id FROM board_column WHERE board_id = ? AND id <> ? ORDER BY position, id', [$id, $columnId]);
             if (!$ids) { throw new Problem(422, 'На дошці має залишитися хоча б одна колонка.'); }
             if ($targetId !== null) {
@@ -92,12 +93,13 @@ final class BoardController
                 $this->boards->column($targetId, $id);
             }
             // Include archived tasks: their column reference must remain valid on restore.
-            $tasks = $db->fetchFirstColumn('SELECT id FROM task WHERE board_id = ? AND column_id = ? ORDER BY CASE WHEN archived_at IS NULL THEN 0 ELSE 1 END, position, id', [$id, $columnId]);
+            $tasks = $db->fetchAllAssociative('SELECT * FROM task WHERE board_id = ? AND column_id = ? ORDER BY CASE WHEN archived_at IS NULL THEN 0 ELSE 1 END, position, id', [$id, $columnId]);
             if ($tasks && $targetId === null) { throw new Problem(422, 'Оберіть колонку для перенесення всіх завдань, включно з архівними.'); }
             if ($tasks) {
                 $position = (int) $db->fetchOne('SELECT COALESCE(MAX(position), -1) + 1 FROM task WHERE board_id = ? AND column_id = ?', [$id, $targetId]);
-                foreach ($tasks as $taskId) {
-                    $db->executeStatement('UPDATE task SET column_id = ?, position = ?, version = version + 1 WHERE id = ? AND board_id = ?', [$targetId, $position++, $taskId, $id]);
+                foreach ($tasks as $before) {
+                    $db->executeStatement('UPDATE task SET column_id = ?, position = ?, version = version + 1 WHERE id = ? AND board_id = ?', [$targetId, $position++, $before['id'], $id]);
+                    $this->reminders->schedule($before['id'], $user['id'], $before);
                 }
             }
             $db->delete('board_column', ['id' => $columnId, 'board_id' => $id]);
@@ -167,6 +169,7 @@ final class BoardController
             $this->boards->column($columnId, $task['board_id']);
             $db->update('task', ['column_id' => $columnId, 'position' => -1, 'version' => (int) $current['version'] + 1], ['id' => $id]);
             $this->boards->reorder($task['board_id'], $columnId, $id, $beforeId);
+            $this->reminders->schedule($id, $user['id'], $current);
         }));
     }
 }

@@ -1,5 +1,11 @@
 # З'їжЖабу / EatTheFrog
 
+## Task results and reminders
+
+- Every new board starts with three system columns: `Нова Жаба` (`new`), `Жабу З'їджено` (`done`), `Занадто Жирна Жаба` (`failed`). Never infer behavior from editable titles or position; use `system_key`. System columns cannot be deleted. Additional custom columns remain deletable.
+- Recurring task reminders support 5/15/30/60 minutes, plus one-time reminders. Either result column, archiving or disabling reminders stops delivery. Moving back to an active column starts a fresh reminder generation; old Telegram buttons must stay inactive.
+- The user requested the exact result labels above on 7 December 2026. Preserve them in board defaults and Telegram actions. The large yellow grumpy frog and breathing loader are documented in `docs/FAT-FROG.md`.
+
 For user-facing text and feature naming, read `docs/VOICE-AND-NAMING.md` and `docs/BRAND.md`.
 
 - A frog is a necessary task the person resists starting; it can be short and easy. Keep this meaning in headlines, onboarding and future feature names.

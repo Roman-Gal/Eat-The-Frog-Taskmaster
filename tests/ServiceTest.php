@@ -30,9 +30,7 @@ final class ServiceTest extends WebTestCase
                 $db->executeStatement('DROP TABLE IF EXISTS '.$table.' CASCADE');
             }
         }
-        foreach (glob(dirname(__DIR__).'/migrations/*.sql') as $file) {
-            foreach (explode(';', file_get_contents($file)) as $sql) { if (trim($sql)) $db->executeStatement($sql); }
-        }
+        foreach (\App\Migrations::files() as $file) { \App\Migrations::apply($db, $file); }
     }
     protected function tearDown(): void
     {
@@ -411,19 +409,24 @@ final class ServiceTest extends WebTestCase
     public function testEmptyColumnDeletionNormalizesPositionsAndKeepsLastColumn(): void
     {
         $this->register(); $board = $this->board(); $ids = array_column($board['columns'], 'id');
-        $board = $this->call('DELETE', '/api/boards/'.$board['id'].'/columns/'.$ids[1], ['revision' => $board['revision']]);
-        self::assertSame([$ids[0], $ids[2]], array_column($board['columns'], 'id'));
-        self::assertSame([0, 1], array_map('intval', array_column($board['columns'], 'position')));
+        foreach ($ids as $id) { $this->call('DELETE', '/api/boards/'.$board['id'].'/columns/'.$id, ['revision' => $board['revision']], 422); }
+        self::assertSame(['new','done','failed'], array_column($board['columns'], 'system_key'));
+        self::assertSame(array_values(\App\Boards::SYSTEM_COLUMNS), array_column($board['columns'], 'title'));
         $board = $this->call('POST', '/api/boards/'.$board['id'].'/columns', ['title' => 'Нова'], 201);
+        $custom = $board['columns'][3]['id'];
+        $board = $this->call('POST', '/api/boards/'.$board['id'].'/columns/'.$custom.'/move', ['revision' => $board['revision'], 'before_id' => $ids[1]]);
+        $board = $this->call('DELETE', '/api/boards/'.$board['id'].'/columns/'.$custom, ['revision' => $board['revision']]);
+        self::assertSame($ids, array_column($board['columns'], 'id'));
         self::assertSame([0, 1, 2], array_map('intval', array_column($board['columns'], 'position')));
-        foreach (array_slice($board['columns'], 1) as $column) { $board = $this->call('DELETE', '/api/boards/'.$board['id'].'/columns/'.$column['id'], ['revision' => $board['revision']]); }
-        $this->call('DELETE', '/api/boards/'.$board['id'].'/columns/'.$ids[0], ['revision' => $board['revision']], 422);
-        self::assertCount(1, $this->call('GET', '/api/boards/'.$board['id'])['columns']);
     }
     public function testColumnDeletionTransfersActiveAndArchivedTasksWithoutChangingReminders(): void
     {
-        $board = $this->reminderTask(); $source = $board['columns'][0]['id']; $target = $board['columns'][1]['id']; $task = $board['tasks'][0];
+        $board = $this->reminderTask(); $target = $board['columns'][0]['id']; $task = $board['tasks'][0];
+        $board = $this->call('POST', '/api/boards/'.$board['id'].'/columns', ['title' => 'Додаткова'], 201); $source = $board['columns'][3]['id'];
+        $board = $this->call('POST', '/api/tasks/'.$task['id'].'/move', ['version' => $task['version'], 'column_id' => $source]); $task = $board['tasks'][0];
         $board = $this->task($board, 'Архівне');
+        $archived = array_values(array_filter($board['tasks'], fn ($t) => $t['id'] !== $task['id']))[0];
+        $board = $this->call('POST', '/api/tasks/'.$archived['id'].'/move', ['version' => $archived['version'], 'column_id' => $source]);
         $archived = array_values(array_filter($board['tasks'], fn ($t) => $t['id'] !== $task['id']))[0];
         $board = $this->call('PATCH', '/api/tasks/'.$archived['id'], ['version' => $archived['version'], 'archived' => true]);
         $board = $this->call('POST', '/api/boards/'.$board['id'].'/tasks', ['title' => 'Вже в цільовій', 'column_id' => $target], 201);
@@ -431,7 +434,7 @@ final class ServiceTest extends WebTestCase
         $this->call('DELETE', '/api/boards/'.$board['id'].'/columns/'.$source, ['revision' => $board['revision'], 'target_column_id' => $source], 422);
         $db = new Database($_ENV['DATABASE_URL']); $events = $db->db->fetchFirstColumn('SELECT id FROM notification_delivery ORDER BY id');
         $moved = $this->call('DELETE', '/api/boards/'.$board['id'].'/columns/'.$source, ['revision' => $board['revision'], 'target_column_id' => $target]);
-        self::assertCount(2, $moved['columns']); self::assertCount(3, $moved['tasks']);
+        self::assertCount(3, $moved['columns']); self::assertCount(3, $moved['tasks']);
         foreach ($moved['tasks'] as $t) { self::assertSame($target, $t['column_id']); }
         $active = array_values(array_filter($moved['tasks'], fn ($t) => $t['archived_at'] === null));
         self::assertSame('Вже в цільовій', $active[0]['title']);
@@ -460,11 +463,130 @@ final class ServiceTest extends WebTestCase
     public function testNewTaskSavesAllEditorFieldsAndReminderInOneRequest(): void
     {
         $this->register(); $board = $this->board(); $at = time() + 1800;
-        $data = ['title' => 'Повна нова картка', 'description' => 'Деталі до першого збереження', 'column_id' => $board['columns'][1]['id'], 'priority' => 'high', 'due_at' => $at + 3600, 'checklist' => [['text' => 'Перший крок', 'checked' => false]], 'reminder' => ['at' => $at, 'telegram' => true, 'email' => true]];
+        $data = ['title' => 'Повна нова картка', 'description' => 'Деталі до першого збереження', 'column_id' => $board['columns'][0]['id'], 'priority' => 'high', 'due_at' => $at + 3600, 'checklist' => [['text' => 'Перший крок', 'checked' => false]], 'reminder' => ['at' => $at, 'telegram' => true, 'email' => true, 'repeat_minutes' => 0]];
         $created = $this->call('POST', '/api/boards/'.$board['id'].'/tasks', $data, 201);
         self::assertCount(1, $created['tasks']); $t = $created['tasks'][0];
         foreach (['title','description','column_id','priority','due_at','checklist','reminder'] as $key) { self::assertSame($data[$key], $t[$key]); }
         self::assertCount(2, $this->call('GET', '/api/tasks/'.$t['id'].'/reminder')['deliveries']);
+    }
+    public function testRepeatingReminderAdvancesBothChannelsSkipsMissedTicksAndStopsOnResult(): void
+    {
+        $board = $this->reminderTask(); $t = $board['tasks'][0]; $at = $t['reminder']['at'];
+        $r = $t['reminder']; $r['repeat_minutes'] = 5;
+        $board = $this->call('PATCH', '/api/tasks/'.$t['id'], ['version' => $t['version'], 'reminder' => $r]);
+        $db = new Database($_ENV['DATABASE_URL']); $fake = new RecordingNotifications(); $worker = new \App\Reminders($db, $fake);
+        self::assertSame(2, $worker->deliver(20, $at)['sent']);
+        self::assertSame(0, $worker->deliver(20, $at)['sent']);
+        $rows = $this->call('GET', '/api/tasks/'.$t['id'].'/reminder')['deliveries'];
+        self::assertCount(2, $rows);
+        foreach ($rows as $row) { self::assertSame($at + 300, (int) $row['scheduled_at']); self::assertSame(1, (int) $row['delivery_count']); }
+        self::assertSame(2, $worker->deliver(20, $at + 300)['sent']);
+        // A restart much later sends one occurrence per channel, then resumes in the future.
+        self::assertSame(2, $worker->deliver(20, $at + 1900)['sent']);
+        self::assertSame(0, $worker->deliver(20, $at + 1900)['sent']);
+        self::assertSame($at + 2100, (int) $db->db->fetchOne("SELECT scheduled_at FROM notification_delivery WHERE state = 'pending' LIMIT 1"));
+        $board = $this->call('PATCH', '/api/tasks/'.$t['id'], ['version' => $board['tasks'][0]['version'], 'description' => 'Зміна тексту']);
+        self::assertSame(2, (int) $db->db->fetchOne("SELECT COUNT(*) FROM notification_delivery WHERE state = 'pending'"));
+        $this->call('POST', '/api/tasks/'.$t['id'].'/move', ['version' => $board['tasks'][0]['version'], 'column_id' => $board['columns'][1]['id']]);
+        self::assertSame(0, $worker->deliver(20, $at + 2100)['sent']);
+        self::assertSame(0, (int) $db->db->fetchOne("SELECT COUNT(*) FROM notification_delivery WHERE state = 'pending'"));
+    }
+    public function testRepeatIntervalsValidateAndArchiveCancelsTheNextOccurrence(): void
+    {
+        $board = $this->reminderTask(true, false); $t = $board['tasks'][0]; $r = $t['reminder'];
+        foreach ([1,10,120,'5',null,-5] as $minutes) {
+            $bad = $r; $bad['repeat_minutes'] = $minutes;
+            $this->call('PATCH', '/api/tasks/'.$t['id'], ['version' => $t['version'], 'reminder' => $bad], 422);
+        }
+        foreach ([5,15,30,60] as $minutes) {
+            $r['repeat_minutes'] = $minutes;
+            $board = $this->call('PATCH', '/api/tasks/'.$t['id'], ['version' => $t['version'], 'reminder' => $r]); $t = $board['tasks'][0];
+            self::assertSame($minutes, $t['reminder']['repeat_minutes']);
+        }
+        $db = new Database($_ENV['DATABASE_URL']); $worker = new \App\Reminders($db, new RecordingNotifications());
+        self::assertSame(1, $worker->deliver(20, $r['at'])['sent']);
+        $this->call('PATCH', '/api/tasks/'.$t['id'], ['version' => $t['version'], 'archived' => true]);
+        self::assertSame(0, $worker->deliver(20, $r['at'] + 3600)['sent']);
+    }
+    private function taskCallback(string $data, int $id): array
+    {
+        return $this->bot(['callback_query' => ['id' => 'frog-'.++$this->botUpdateId, 'data' => $data, 'from' => ['id' => $id], 'message' => ['chat' => ['id' => $id, 'type' => 'private']]]]);
+    }
+    public function testRecurringRetryDoesNotAdvanceUntilSuccessAndResetsAttemptBudget(): void
+    {
+        $board = $this->reminderTask(true, false); $t = $board['tasks'][0]; $r = $t['reminder']; $r['repeat_minutes'] = 5;
+        $this->call('PATCH', '/api/tasks/'.$t['id'], ['version' => $t['version'], 'reminder' => $r]);
+        $db = new Database($_ENV['DATABASE_URL']); $fake = new RecordingNotifications(); $worker = new \App\Reminders($db, $fake);
+        $fake->failure = new \App\DeliveryFailure('telegram_rate_limited', false, 360);
+        self::assertSame(1, $worker->deliver(20, $r['at'])['failed']);
+        self::assertSame($r['at'], (int) $db->db->fetchOne("SELECT scheduled_at FROM notification_delivery WHERE state = 'pending'"));
+        self::assertSame(0, $worker->deliver(20, $r['at'] + 300)['sent']);
+        $fake->failure = null;
+        self::assertSame(1, $worker->deliver(20, $r['at'] + 360)['sent']);
+        $row = $db->db->fetchAssociative("SELECT * FROM notification_delivery WHERE state = 'pending'");
+        self::assertSame($r['at'] + 600, (int) $row['scheduled_at']); self::assertSame(0, (int) $row['attempts']);
+        self::assertSame(1, $worker->deliver(20, $r['at'] + 600)['sent']);
+    }
+    public function testCallbackDuringSendCannotRearmCancelledRepeatingReminder(): void
+    {
+        $board = $this->reminderTask(true, false); $t = $board['tasks'][0]; $r = $t['reminder']; $r['repeat_minutes'] = 5;
+        $this->call('PATCH', '/api/tasks/'.$t['id'], ['version' => $t['version'], 'reminder' => $r]);
+        $db = new Database($_ENV['DATABASE_URL']); $fake = new RecordingNotifications(); $worker = new \App\Reminders($db, $fake);
+        $worker->deliver(20, $r['at']); $delivery = $fake->messages[0][0];
+        $fake->onSend = function () use ($delivery) { self::assertSame('sendMessage', $this->taskCallback('frog:done:'.$delivery['id'], (int) $delivery['recipient'])['method']); };
+        $worker->deliver(20, $r['at'] + 300);
+        self::assertSame(0, (int) $db->db->fetchOne("SELECT COUNT(*) FROM notification_delivery WHERE state IN ('pending','sending')"));
+        self::assertSame(0, $worker->deliver(20, $r['at'] + 600)['sent']);
+    }
+    public function testTelegramTaskButtonsRequireOwnerDeliveredReminderAndAreIdempotent(): void
+    {
+        $board = $this->reminderTask(true, false); $t = $board['tasks'][0]; $db = new Database($_ENV['DATABASE_URL']);
+        $delivery = $db->db->fetchAssociative('SELECT * FROM notification_delivery'); $telegram = (int) $delivery['recipient'];
+        $data = 'frog:done:'.$delivery['id'];
+        self::assertSame('answerCallbackQuery', $this->taskCallback($data, $telegram)['method']);
+        $worker = new \App\Reminders($db, new RecordingNotifications()); $worker->deliver(20, $t['reminder']['at']);
+        self::assertSame('answerCallbackQuery', $this->taskCallback($data, $telegram + 1)['method']);
+        // Display labels are editable; role identity is stable.
+        $this->call('PATCH', '/api/boards/'.$board['id'].'/columns/'.$board['columns'][1]['id'], ['title' => 'Мій результат']);
+        $reply = $this->taskCallback($data, $telegram);
+        self::assertSame('sendMessage', $reply['method']); self::assertStringContainsString("Жабу З'їджено", $reply['text']);
+        self::assertArrayNotHasKey('_answer_callback', $reply);
+        $fresh = $this->call('GET', '/api/boards/'.$board['id']);
+        self::assertSame($board['columns'][1]['id'], $fresh['tasks'][0]['column_id']);
+        self::assertGreaterThan($t['version'], $fresh['tasks'][0]['version']);
+        self::assertSame('answerCallbackQuery', $this->taskCallback('frog:failed:'.$delivery['id'], $telegram)['method']);
+        self::assertSame($fresh['tasks'][0]['version'], $this->call('GET', '/api/boards/'.$board['id'])['tasks'][0]['version']);
+    }
+    public function testTelegramFailureShowsFatFrogAndCancelsRepeatsAndOldButtonsStayInactive(): void
+    {
+        $board = $this->reminderTask(true, false); $t = $board['tasks'][0]; $r = $t['reminder']; $r['repeat_minutes'] = 15;
+        $board = $this->call('PATCH', '/api/tasks/'.$t['id'], ['version' => $t['version'], 'reminder' => $r]);
+        $db = new Database($_ENV['DATABASE_URL']); $fake = new RecordingNotifications(); $worker = new \App\Reminders($db, $fake); $worker->deliver(20, $r['at']);
+        $delivery = $fake->messages[0][0]; $telegram = (int) $delivery['recipient'];
+        $reply = $this->taskCallback('frog:failed:'.$delivery['id'], $telegram);
+        self::assertSame('sendPhoto', $reply['method']); self::assertStringEndsWith('/assets/fat-frog.png', $reply['photo']);
+        self::assertStringContainsString('Занадто Жирна Жаба', $reply['caption']);
+        $fresh = $this->call('GET', '/api/boards/'.$board['id']);
+        self::assertSame($board['columns'][2]['id'], $fresh['tasks'][0]['column_id']);
+        self::assertSame(0, $worker->deliver(20, $r['at'] + 900)['sent']);
+        $fresh = $this->call('POST', '/api/tasks/'.$t['id'].'/move', ['version' => $fresh['tasks'][0]['version'], 'column_id' => $board['columns'][0]['id']]);
+        self::assertSame('answerCallbackQuery', $this->taskCallback('frog:done:'.$delivery['id'], $telegram)['method']);
+        self::assertSame($board['columns'][0]['id'], $this->call('GET', '/api/boards/'.$board['id'])['tasks'][0]['column_id']);
+    }
+    public function testSystemColumnBackfillPreservesLegacyTasksCustomColumnsAndRunsIdempotently(): void
+    {
+        $board = $this->reminderTask(); $db = new Database($_ENV['DATABASE_URL']); $ids = array_column($board['columns'], 'id');
+        $db->db->executeStatement('UPDATE board_column SET system_key = NULL');
+        foreach (['До роботи','Готово','У роботі'] as $i => $title) { $db->db->update('board_column', ['title' => $title], ['id' => $ids[$i]]); }
+        $file = dirname(__DIR__).'/migrations/005_backfill_system_columns.php';
+        \App\Migrations::apply($db->db, $file); \App\Migrations::apply($db->db, $file);
+        $fresh = $this->call('GET', '/api/boards/'.$board['id']);
+        self::assertCount(4, $fresh['columns']); self::assertCount(1, $fresh['tasks']);
+        self::assertSame($board['tasks'][0]['id'], $fresh['tasks'][0]['id']);
+        self::assertSame($ids[0], $fresh['tasks'][0]['column_id']);
+        self::assertSame('У роботі', $fresh['columns'][2]['title']); self::assertNull($fresh['columns'][2]['system_key']);
+        self::assertSame(3, (int) $db->db->fetchOne('SELECT COUNT(*) FROM board_column WHERE system_key IS NOT NULL'));
+        foreach ($fresh['columns'] as $c) { if ($c['system_key'] !== null) { $this->call('DELETE', '/api/boards/'.$board['id'].'/columns/'.$c['id'], ['revision' => $fresh['revision']], 422); } }
     }
     private function reminderTask(bool $telegram = true, bool $email = true): array
     {

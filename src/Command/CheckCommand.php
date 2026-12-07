@@ -24,7 +24,7 @@ final class CheckCommand extends Command
         ];
         try {
             $versions = $this->database->db->fetchFirstColumn('SELECT name FROM schema_version');
-            $checks['All migrations applied'] = !array_diff(array_map('basename', glob(dirname(__DIR__, 2).'/migrations/*.sql')), $versions);
+            $checks['All migrations applied'] = !array_diff(array_map('basename', \App\Migrations::files()), $versions);
         } catch (\Throwable) { $checks['All migrations applied'] = false; }
         if (($env['TELEGRAM_BOT_TOKEN'] ?? '') !== '') {
             $checks['Telegram bot settings complete'] = preg_match('/^\d+:[A-Za-z0-9_-]+$/', $env['TELEGRAM_BOT_TOKEN']) === 1 && preg_match('/^[A-Za-z0-9_]{5,32}$/', $env['TELEGRAM_BOT_USERNAME'] ?? '') === 1 && (($env['TELEGRAM_APP_NAME'] ?? '') === '' || preg_match('/^[A-Za-z0-9_]+$/', $env['TELEGRAM_APP_NAME']) === 1);

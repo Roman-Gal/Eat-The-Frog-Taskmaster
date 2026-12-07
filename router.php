@@ -7,7 +7,7 @@ if (str_starts_with($path, '/assets/') || str_starts_with($path, '/fonts/')) {
     $file = realpath(__DIR__.'/public'.$path);
     $public = realpath(__DIR__.'/public').DIRECTORY_SEPARATOR;
     if ($file && str_starts_with($file, $public) && is_file($file)) {
-        $type = match (strtolower(pathinfo($file, PATHINFO_EXTENSION))) { 'png' => 'image/png', 'ttf' => 'font/ttf', 'txt' => 'text/plain; charset=utf-8', default => null };
+        $type = match (strtolower(pathinfo($file, PATHINFO_EXTENSION))) { 'png' => 'image/png', 'svg' => 'image/svg+xml', 'ttf' => 'font/ttf', 'txt' => 'text/plain; charset=utf-8', default => null };
         if ($type !== null) { header('Content-Type: '.$type); readfile($file); return true; }
     }
 }

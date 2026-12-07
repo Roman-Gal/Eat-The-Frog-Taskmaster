@@ -1,6 +1,6 @@
 <?php
 namespace App\Command;
-use App\Database;
+use App\{Database, Migrations};
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
@@ -13,12 +13,10 @@ final class MigrateCommand extends Command
     {
         $db = $this->database->db;
         $db->executeStatement('CREATE TABLE IF NOT EXISTS schema_version (name VARCHAR(100) PRIMARY KEY)');
-        foreach (glob(dirname(__DIR__, 2).'/migrations/*.sql') as $file) {
+        foreach (Migrations::files() as $file) {
             if ($db->fetchOne('SELECT name FROM schema_version WHERE name = ?', [basename($file)])) { continue; }
             $db->transactional(function () use ($db, $file) {
-                foreach (explode(';', file_get_contents($file)) as $sql) {
-                    if (trim($sql) !== '') { $db->executeStatement($sql); }
-                }
+                Migrations::apply($db, $file);
                 $db->insert('schema_version', ['name' => basename($file)]);
             });
             $output->writeln('Applied '.basename($file));

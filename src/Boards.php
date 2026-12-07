@@ -2,6 +2,7 @@
 namespace App;
 final class Boards
 {
+    public const SYSTEM_COLUMNS = ['new' => 'Нова Жаба', 'done' => "Жабу З'їджено", 'failed' => 'Занадто Жирна Жаба'];
     public function __construct(private Database $database) {}
     public function owned(string $id, string $userId): array
     {
@@ -13,7 +14,7 @@ final class Boards
     {
         $board = $this->owned($id, $userId);
         $board['revision'] = (int) $board['revision'];
-        $board['columns'] = $this->database->db->fetchAllAssociative('SELECT id, title, position FROM board_column WHERE board_id = ? ORDER BY position, id', [$id]);
+        $board['columns'] = $this->database->db->fetchAllAssociative('SELECT id, title, position, system_key FROM board_column WHERE board_id = ? ORDER BY position, id', [$id]);
         $board['tasks'] = array_map($this->present(...), $this->database->db->fetchAllAssociative('SELECT * FROM task WHERE board_id = ? ORDER BY position, id', [$id]));
         return $board;
     }
@@ -23,7 +24,8 @@ final class Boards
         foreach (['due_at', 'archived_at'] as $key) { $task[$key] = $task[$key] !== null ? (int) $task[$key] : null; }
         $task['checklist'] = json_decode($task['checklist'], true, 16, JSON_THROW_ON_ERROR);
         $task['reminder'] = ['at' => $task['remind_at'] !== null ? (int) $task['remind_at'] : null, 'telegram' => (bool) $task['reminder_telegram'], 'email' => (bool) $task['reminder_email']];
-        unset($task['remind_at'], $task['reminder_telegram'], $task['reminder_email'], $task['reminder_revision']);
+        $task['reminder']['repeat_minutes'] = (int) $task['reminder_repeat_minutes'];
+        unset($task['remind_at'], $task['reminder_telegram'], $task['reminder_email'], $task['reminder_revision'], $task['reminder_repeat_minutes']);
         return $task;
     }
     public function mutate(string $id, string $userId, callable $operation, ?int $revision = null): array
