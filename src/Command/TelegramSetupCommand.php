@@ -2,12 +2,14 @@
 namespace App\Command;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
-use Symfony\Component\Console\Input\InputInterface;
+use Symfony\Component\Console\Input\{InputInterface, InputOption};
+use App\TelegramChat;
 use Symfony\Component\Console\Output\OutputInterface;
 #[AsCommand(name: 'app:telegram:setup', description: 'Set and verify the dedicated bot menu without sending messages')]
 final class TelegramSetupCommand extends Command
 {
-    public function __construct(private string $botToken, private string $botUsername, private string $appUrl) { parent::__construct(); }
+    public function __construct(private string $botToken, private string $botUsername, private string $appUrl, private TelegramChat $chat) { parent::__construct(); }
+    protected function configure(): void { $this->addOption('webhook', null, InputOption::VALUE_NONE, 'Configure the dedicated bot chat webhook'); }
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
         if (!str_starts_with($this->appUrl, 'https://') || $this->botToken === '') { $output->writeln('Configure an HTTPS APP_URL and server-only bot token.'); return Command::FAILURE; }
@@ -23,6 +25,14 @@ final class TelegramSetupCommand extends Command
             if (rtrim($menu['web_app']['url'] ?? '', '/') !== rtrim($this->appUrl, '/')) { throw new \RuntimeException('Telegram menu verification failed.'); }
             $output->writeln('Menu configured and verified for @'.$bot['username'].': '.$this->appUrl);
             $output->writeln(($bot['has_main_web_app'] ?? false) ? 'Main Mini App is configured.' : 'Main Mini App still needs its HTTPS URL configured in @BotFather for account-link deep links.');
+            if ($input->getOption('webhook')) {
+                $url = rtrim($this->appUrl, '/').'/api/telegram/webhook';
+                $existing = $this->call('getWebhookInfo');
+                if (($existing['url'] ?? '') !== '' && $existing['url'] !== $url) { throw new \RuntimeException('Refusing to overwrite an unrelated webhook.'); }
+                $this->call('setWebhook', ['url' => $url, 'secret_token' => $this->chat->webhookSecret(), 'allowed_updates' => ['message', 'callback_query'], 'drop_pending_updates' => false]);
+                if (($this->call('getWebhookInfo')['url'] ?? '') !== $url) { throw new \RuntimeException('Webhook verification failed.'); }
+                $output->writeln('Dedicated chat webhook configured and verified.');
+            }
             return Command::SUCCESS;
         } catch (\Throwable $error) {
             // Never include an exception trace or an API URL containing the token.

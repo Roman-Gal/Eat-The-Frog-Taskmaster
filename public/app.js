@@ -6,7 +6,7 @@ const toastEl = document.querySelector('#toast');
 const h = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const tg = window.Telegram?.WebApp;
 const inTelegram = Boolean(tg?.initData);
-const state = { user: null, csrf: '', token: '', boards: [], board: null, query: '', priority: '', deadline: '', archive: false, saving: false, error: '', mode: 'login', editor: null };
+const state = { browserLogin: null, user: null, csrf: '', token: '', boards: [], board: null, query: '', priority: '', deadline: '', archive: false, saving: false, error: '', mode: 'login', editor: null };
 let toastTimer;
 let resetToken = '';
 let deepTask = '';
@@ -77,8 +77,9 @@ function acceptBoard(board) {
 const logo = `<div class="brand" aria-label="З'їжЖабу — EatTheFrog"><img class="brand-mark" src="/assets/frog-coffee.png" width="48" height="48" alt=""><span class="brand-type"><strong>З'їжЖабу</strong><small>EatTheFrog</small></span></div>`;
 function renderAuth() {
   const register = state.mode === 'register', forgot = state.mode === 'forgot', reset = state.mode === 'reset';
-  const title = register ? 'Ваш новий простір' : forgot ? 'Відновлення пароля' : reset ? 'Новий пароль' : 'Раді бачити вас';
-  root.innerHTML = `<div class="auth-layout"><aside class="auth-intro">${logo}<div><h1>Спочатку жаба.<br><em>Потім чайочок.</em></h1><p>Жаба — це потрібна справа, до якої ніяк не зберетеся. Вона може бути простою й короткою. Як душ перед сном, коли вже вмостилися на дивані.</p><figure class="auth-mascot" aria-hidden="true"><img src="/assets/frog-coffee.png" width="230" height="230" alt=""><figcaption class="mascot-caption">Зробили справу.<br>Можна видихнути.</figcaption></figure></div><div class="footer-note">З'їжЖабу · EatTheFrog · У браузері та Telegram.</div></aside><main class="auth-main"><div class="auth-box"><h1>${title}</h1><p class="muted small">${register ? 'Почніть із однієї справи. Решту додасте згодом.' : forgot ? 'Надішлемо посилання на вашу пошту.' : reset ? 'Встановіть пароль від 12 символів.' : 'Увійдіть, щоб продовжити зі своїми дошками.'}</p>${!forgot && !reset ? '<p class="auth-concept">Ваша «жаба» — справа, яку треба зробити, але не хочеться. З неї й почніть.</p>' : ''}<form id="auth-form" class="stack"><div class="error" role="alert"></div>${reset ? '' : '<label>Email<input name="email" type="email" required maxlength="254" autocomplete="email" placeholder="you@example.com"></label>'}${forgot ? '' : `<label>Пароль<input name="password" type="password" required minlength="${register || reset ? '12' : '1'}" maxlength="1024" autocomplete="${register || reset ? 'new-password' : 'current-password'}" placeholder="${register || reset ? 'Щонайменше 12 символів' : 'Ваш пароль'}"></label>`}<button type="submit" class="primary">${register ? 'Створити акаунт' : forgot ? 'Надіслати посилання' : reset ? 'Зберегти пароль' : 'Увійти'}</button></form><div class="auth-foot">${register || forgot || reset ? 'Уже маєте акаунт? <button class="quiet" data-auth="login">Увійти</button>' : 'Вперше тут? <button class="quiet" data-auth="register">Створити акаунт</button>'}</div>${!register && !forgot && !reset ? '<button class="quiet muted" data-auth="forgot">Не пам’ятаю пароль</button>' : ''}${document.body.dataset.development === 'true' ? '<p class="footer-note">Локальна версія: листи доступні в var/mail після запуску app:mail:deliver.</p>' : ''}</div></main></div>`;
+  const title = register ? 'Створити акаунт З’їжЖабу' : forgot ? 'Відновлення пароля' : reset ? 'Новий пароль планера' : 'Увійти в З’їжЖабу';
+  root.innerHTML = `<div class="auth-layout"><aside class="auth-intro">${logo}<div><h1>Спочатку жаба.<br><em>Потім чайочок.</em></h1><p>Жаба — це потрібна справа, до якої ніяк не зберетеся. Вона може бути простою й короткою. Як душ перед сном, коли вже вмостилися на дивані.</p><figure class="auth-mascot" aria-hidden="true"><img src="/assets/frog-coffee.png" width="230" height="230" alt=""><figcaption class="mascot-caption">Зробили справу.<br>Можна видихнути.</figcaption></figure></div><div class="footer-note">З'їжЖабу · EatTheFrog · У браузері та Telegram.</div></aside><main class="auth-main"><div class="auth-box"><h1>${title}</h1><p class="muted small">${register ? 'Створіть акаунт за email, підтвердьте пошту та підключіть Telegram для нагадувань.' : forgot ? 'Надішлемо посилання на вашу пошту.' : reset ? 'Встановіть пароль від 12 символів.' : 'Увійдіть за email і паролем планера або через уже підключений Telegram.'}</p>${!forgot && !reset ? '<p class="auth-concept">Ваша «жаба» — справа, яку треба зробити, але не хочеться. З неї й почніть.</p>' : ''}<form id="auth-form" class="stack"><div class="error" role="alert"></div>${reset ? '' : '<label>Email<input name="email" type="email" required maxlength="254" autocomplete="email" placeholder="you@example.com"></label>'}${forgot ? '' : `<label>${register ? 'Створіть пароль для планера' : reset ? 'Новий пароль планера' : 'Пароль планера'}<input name="password" type="password" required minlength="${register || reset ? '12' : '1'}" maxlength="1024" autocomplete="${register || reset ? 'new-password' : 'current-password'}" placeholder="${register || reset ? 'Щонайменше 12 символів' : 'Пароль від З’їжЖабу'}"></label>`}<button type="submit" class="primary">${register ? 'Створити акаунт' : forgot ? 'Надіслати посилання' : reset ? 'Зберегти пароль' : 'Увійти'}</button></form><p class="field-note">Пароль планера ви створюєте на цьому сайті. Пароль і коди входу в Telegram тут не потрібні.</p>${!register && !forgot && !reset ? '<div class="auth-alternative"><span>або</span><button type="button" id="telegram-login">Увійти через Telegram</button><p class="field-note">Для акаунта, до якого ви вже підключили Telegram. Підтвердження — у чаті бота.</p></div>' : ''}<div class="auth-foot">${register || forgot || reset ? 'Уже маєте акаунт? <button class="quiet" data-auth="login">Увійти</button>' : 'Вперше тут? <button class="quiet" data-auth="register">Створити акаунт</button>'}</div>${!register && !forgot && !reset ? '<button class="quiet muted" data-auth="forgot">Не пам’ятаю пароль</button>' : ''}${document.body.dataset.development === 'true' ? '<p class="footer-note">Локальна версія: листи доступні в var/mail після запуску app:mail:deliver.</p>' : ''}</div></main></div>`;
+  root.querySelector('#telegram-login')?.addEventListener('click', startTelegramLogin);
   root.querySelectorAll('[data-auth]').forEach(b => b.onclick = () => { state.mode = b.dataset.auth; renderAuth(); });
   document.querySelector('#auth-form').onsubmit = async event => {
     event.preventDefault();
@@ -107,22 +108,27 @@ async function loadBoards() {
   if (deepTask) { openEditor(deepTask); deepTask = ''; }
 }
 function websiteHandoff(title = 'Спочатку прив’яжіть акаунт на сайті') {
-  root.innerHTML = `<main class="onboarding"><section class="setup-card">${logo}<h1>${h(title)}</h1><p>Зареєструйтеся або увійдіть на сайті. Підтвердьте email, створіть посилання прив’язки й відкрийте його в Telegram. Потім поверніться в початковий браузер і підтвердьте свій Telegram-акаунт.</p><p class="muted">Після цього відкрийте Mini App знову — тут будуть ті самі дошки й завдання.</p><a class="button-link" id="open-website" href="${h(document.body.dataset.appUrl)}" target="_blank" rel="noopener noreferrer">Відкрити сайт</a><button id="retry-telegram">Я вже прив’язав акаунт</button></section></main>`;
+  root.innerHTML = `<main class="onboarding"><section class="setup-card">${logo}<h1>${h(title)}</h1><p>Зареєструйтеся або увійдіть на сайті. Підтвердьте email і натисніть «Підключити Telegram». У чаті бота натисніть Start / «Розпочати» та підтвердьте підключення. Потім поверніться на сайт. Пароль Telegram не потрібен.</p><p class="muted">Після цього відкрийте Mini App знову — тут будуть ті самі дошки й завдання.</p><a class="button-link" id="open-website" href="${h(document.body.dataset.appUrl)}" target="_blank" rel="noopener noreferrer">Відкрити сайт</a><button id="retry-telegram">Я вже прив’язав акаунт</button></section></main>`;
   document.querySelector('#open-website').onclick = e => { if (tg?.openLink) { e.preventDefault(); tg.openLink(document.body.dataset.appUrl); } };
   document.querySelector('#retry-telegram').onclick = () => location.reload();
 }
 function renderOnboarding() {
   if (inTelegram) { websiteHandoff('Завершіть налаштування на сайті'); return; }
-  root.innerHTML = `<main class="onboarding"><section class="setup-card">${logo}<h1>Підготуємо ваш простір</h1><p class="muted">${h(state.user.email)}. Три кроки — і можна братися за справи.</p><ol class="setup-steps"><li><h2>Увійдіть на сайт <span class="step-done">Готово</span></h2></li><li><h2>Підтвердьте email ${state.user.verified ? '<span class="step-done">Готово</span>' : ''}</h2><p>Відкрийте посилання в листі. Воно підтверджує, що пошта належить вам.</p>${!state.user.verified ? '<button id="resend-email">Надіслати лист ще раз</button> <button id="refresh-setup">Я підтвердив email</button>' : ''}</li><li><h2>Прив’яжіть Telegram</h2><p>Підтвердьте запит у Telegram, а потім поверніться сюди й перевірте акаунт. Дошки та завдання відкриються після прив’язки.</p>${state.user.verified ? '<form id="link-form" class="stack"><label>Пароль акаунта<input name="password" type="password" required autocomplete="current-password" maxlength="1024"></label><button type="submit" class="primary">Створити посилання прив’язки</button></form><div id="link-details" aria-live="polite"></div><button id="check-link" type="button">Перевірити підтвердження</button>' : '<p class="field-note">Спочатку підтвердьте email.</p>'}</li></ol><div class="error" role="alert"></div><button class="quiet" id="setup-logout">Вийти з акаунта</button></section></main>`;
+  root.innerHTML = `<main class="onboarding"><section class="setup-card">${logo}<h1>Ще два кроки до ваших дошок</h1><p class="muted">${h(state.user.email)}. Пошта підтверджує ваш акаунт, а бот нагадує про обрані завдання.</p><ol class="setup-steps"><li><h2>Увійдіть на сайт <span class="step-done">Готово</span></h2></li><li><h2>Підтвердьте email ${state.user.verified ? '<span class="step-done">Готово</span>' : ''}</h2><p>Відкрийте посилання в листі. Воно підтверджує, що пошта належить вам.</p>${!state.user.verified ? '<button id="resend-email">Надіслати лист ще раз</button> <button id="refresh-setup">Я підтвердив email</button>' : ''}</li><li><h2>Підключіть бота в Telegram</h2><p>Відкрийте чат, натисніть Start / «Розпочати» та підтвердьте підключення. Поверніться на сайт — дошки відкриються автоматично. Пароль Telegram не потрібен.</p>${state.user.verified ? '<form id="link-form" class="stack"><button type="submit" class="primary">Підключити Telegram</button></form><div id="link-details" aria-live="polite"></div><button id="check-link" type="button">Я вже підтвердив у чаті</button>' : '<p class="field-note">Спочатку підтвердьте email.</p>'}</li></ol><div class="error" role="alert"></div><button class="quiet" id="setup-logout">Вийти з акаунта</button></section></main>`;
   document.querySelector('#resend-email')?.addEventListener('click', async e => { e.target.disabled = true; try { toast((await api('/resend-verification', 'POST', {})).message); } catch (error) { toast(error.message); } finally { e.target.disabled = false; } });
   document.querySelector('#refresh-setup')?.addEventListener('click', async () => { try { state.user = (await api('/session')).user; if (state.user) await loadBoards(); else renderAuth(); } catch (e) { toast(e.message); } });
   document.querySelector('#setup-logout').onclick = actions.logout;
   bindTelegramLink(root);
 }
+let linkChecking = false;
 async function checkTelegramLink(scope, quiet = false) {
+  if (linkChecking) return;
+  linkChecking = true;
   try {
     const p = (await api('/telegram/link/status')).pending;
+    if (p?.approved_at) { await api('/telegram/link/confirm', 'POST', {}); state.user = (await api('/session')).user; await loadBoards(); toast('Telegram підключено. Нагадування обирайте в картках завдань.'); return; }
     if (!p?.telegram_id) { if (!quiet) toast('Запит ще не отримано. Відкрийте посилання прив’язки в Telegram.'); return; }
+    if (p.browser_code && !p.approved_at) { if (!quiet) toast('У чаті бота натисніть «Так, підключити Telegram», а потім поверніться сюди.'); return; }
     const details = scope.querySelector('#link-details');
     if (!details || details.dataset.telegram === p.telegram_id) return;
     details.dataset.telegram = p.telegram_id;
@@ -133,16 +139,57 @@ async function checkTelegramLink(scope, quiet = false) {
       catch (error) { toast(error.message); e.target.disabled = false; }
     };
   } catch (e) { if (!quiet) toast(e.message); }
+  finally { linkChecking = false; }
 }
+let telegramLoginTimer;
+let telegramLoginChecking = false;
+let telegramLoginFinishing = false;
+async function startTelegramLogin(event) {
+  const button = event.currentTarget; button.disabled = true;
+  try {
+    const request = await api('/telegram/browser-login', 'POST', {});
+    showDialog(`${dialogHead('Вхід через Telegram')}<p>Відкрийте чат бота, натисніть Start / «Розпочати» та підтвердьте власний запит входу.</p><p>Код для звірки: <strong class="browser-code">${h(request.browserCode)}</strong></p><a class="button-link" href="${h(request.url)}" target="_blank" rel="noopener noreferrer">Відкрити чат Telegram</a><p class="field-note">Повертайтеся в цей самий браузер. Вхід завершиться автоматично. Посилання діє 10 хвилин. Пароль і код входу в Telegram на сайті не потрібні.</p><p id="telegram-login-state" role="status">Чекаємо на підтвердження в чаті…</p><p class="small muted">Якщо Telegram ще не підключено: закрийте це вікно, створіть акаунт або увійдіть за email, а потім підключіть бота.</p><button type="button" data-close>Скасувати вхід</button>`);
+    state.browserLogin = request;
+    clearInterval(telegramLoginTimer); telegramLoginTimer = setInterval(pollTelegramLogin, 2000);
+  } catch (error) { toast(error.message); }
+  finally { button.disabled = false; }
+}
+async function pollTelegramLogin() {
+  const pending = state.browserLogin;
+  if (!pending || telegramLoginChecking || document.hidden) return;
+  telegramLoginChecking = true;
+  try {
+    const result = await api('/telegram/browser-login/status');
+    if (state.browserLogin !== pending) return;
+    if (result.state === 'approved') {
+      telegramLoginFinishing = true;
+      modal.querySelectorAll('[data-close]').forEach(button => { button.disabled = true; });
+      const signedIn = await api('/telegram/browser-login/finish', 'POST', { challengeId: pending.challengeId });
+      if (state.browserLogin !== pending) return;
+      state.browserLogin = null; clearInterval(telegramLoginTimer);
+      state.user = signedIn.user; modal.close(); await loadBoards(); toast('Ви увійшли через Telegram.');
+    } else if (result.state !== 'pending') {
+      clearInterval(telegramLoginTimer);
+      document.querySelector('#telegram-login-state').textContent = result.state === 'cancelled' ? 'Запит відхилено або скасовано. Закрийте вікно й почніть знову.' : 'Час очікування минув. Закрийте вікно й почніть знову.';
+    }
+  } catch (e) { if (state.browserLogin === pending) { clearInterval(telegramLoginTimer); document.querySelector('#telegram-login-state').textContent = e.message; } }
+  finally { telegramLoginChecking = false; telegramLoginFinishing = false; modal.querySelectorAll('[data-close]').forEach(button => { button.disabled = false; }); }
+}
+function cancelTelegramLogin() {
+  const pending = state.browserLogin; state.browserLogin = null; clearInterval(telegramLoginTimer);
+  if (pending) api('/telegram/browser-login/cancel', 'POST', { challengeId: pending.challengeId }).catch(() => {});
+}
+modal.addEventListener('cancel', event => { if (telegramLoginFinishing) event.preventDefault(); else cancelTelegramLogin(); });
+modal.addEventListener('close', cancelTelegramLogin);
 function bindTelegramLink(scope) {
   scope.querySelector('#link-form')?.addEventListener('submit', async e => {
     e.preventDefault(); const button = e.target.querySelector('button'); button.disabled = true;
     try {
-      const result = await api('/telegram/link', 'POST', { password: e.target.elements.password.value });
+      const result = await api('/telegram/link', 'POST', {});
       const details = scope.querySelector('#link-details'); delete details.dataset.telegram;
-      details.innerHTML = `<div class="link-details"><p>1. Відкрийте Telegram і підтвердьте запит.<br>2. Поверніться в цей браузер та перевірте акаунт.</p><a class="button-link" href="${h(result.url)}" target="_blank" rel="noopener noreferrer">Відкрити Telegram</a><p class="field-note">Посилання діє 10 хвилин. Підтвердження з’явиться тут автоматично.</p></div>`;
+      details.innerHTML = `<div class="link-details"><p>Звірте код у боті: <strong class="browser-code">${h(result.browserCode)}</strong></p><p>1. Відкрийте чат і натисніть Start / «Розпочати».<br>2. Натисніть «Так, підключити Telegram».<br>3. Поверніться на цю сторінку.</p><a class="button-link" href="${h(result.url)}" target="_blank" rel="noopener noreferrer">Відкрити Telegram</a><p class="field-note">Посилання діє 10 хвилин. Сторінка завершить підключення автоматично після вашого підтвердження в чаті.</p></div>`;
     } catch (error) { toast(error.message); }
-    finally { e.target.elements.password.value = ''; button.disabled = false; }
+    finally { button.disabled = false; }
   });
   scope.querySelector('#check-link')?.addEventListener('click', () => checkTelegramLink(scope));
   checkTelegramLink(scope, true);
@@ -240,7 +287,7 @@ function showDialog(content, sheet = false) {
   if (modal.open) modal.close();
   modal.className = sheet ? 'sheet' : '';
   modal.innerHTML = content;
-  modal.querySelectorAll('[data-close]').forEach(x => x.onclick = () => modal.close());
+  modal.querySelectorAll('[data-close]').forEach(x => x.onclick = () => { if (!telegramLoginFinishing) { cancelTelegramLogin(); modal.close(); } });
   modal.showModal();
 }
 const dialogHead = title => `<div class="dialog-head"><h2 id="modal-title">${title}</h2><button type="button" class="quiet" data-close aria-label="Закрити">×</button></div>`;

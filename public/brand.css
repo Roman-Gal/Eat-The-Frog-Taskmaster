@@ -122,6 +122,10 @@ h2 { letter-spacing: -.025em; }
   .title-row .primary { font-size: .75rem; padding: .6rem; }
 }
 /* Account setup and task reminders */
+.auth-alternative { border-top: 1px solid var(--line); padding-top: 16px; margin-top: 20px; text-align: center; }
+.auth-alternative > span { display: block; color: var(--muted); margin-bottom: 12px; }
+.auth-alternative > button { width: 100%; }
+.browser-code { display: inline-block; font: bold 24px/1.5 monospace; letter-spacing: .15em; color: var(--green); padding: 2px 10px; background: var(--pale); border-radius: 6px; }
 .onboarding { min-height: 100dvh; padding: 40px 20px; display: grid; place-items: center; background: var(--background, #f6f8f6); }
 .setup-card { width: min(100%, 640px); background: #fff; padding: 36px; border: 1px solid #e3e9e6; border-radius: 20px; box-shadow: 0 12px 40px #20312f08; }
 .setup-card > .brand { margin-bottom: 30px; }

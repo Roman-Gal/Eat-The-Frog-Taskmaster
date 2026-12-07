@@ -9,6 +9,7 @@ final class ServiceTest extends WebTestCase
     private string $path;
     private const PASSWORD = 'a-strong-password-2026';
     private const BOT = '123456789:TEST_TOKEN_NOT_REAL';
+    private int $botUpdateId = 100;
     protected function setUp(): void
     {
         parent::setUp();
@@ -25,7 +26,7 @@ final class ServiceTest extends WebTestCase
         $db = static::getContainer()->get(Database::class)->db;
         if ($testUrl !== null) {
             if ($db->fetchOne('SELECT current_database()') !== ltrim(parse_url($testUrl, PHP_URL_PATH), '/')) { throw new \RuntimeException('Unexpected test database.'); }
-            foreach (['notification_delivery', 'notification_preference', 'mail_outbox', 'rate_limit', 'telegram_link', 'external_identity', 'access_token', 'auth_token', 'task', 'board_column', 'board', 'workspace', 'app_user'] as $table) {
+            foreach (['telegram_bot_update', 'telegram_browser_login', 'notification_delivery', 'notification_preference', 'mail_outbox', 'rate_limit', 'telegram_link', 'external_identity', 'access_token', 'auth_token', 'task', 'board_column', 'board', 'workspace', 'app_user'] as $table) {
                 $db->executeStatement('DROP TABLE IF EXISTS '.$table.' CASCADE');
             }
         }
@@ -62,7 +63,7 @@ final class ServiceTest extends WebTestCase
         if (!$user['telegramLinked']) {
             $link = $this->call('POST', '/api/telegram/link', ['password' => self::PASSWORD]);
             parse_str(parse_url($link['url'], PHP_URL_QUERY), $query);
-            $this->call('POST', '/api/telegram/link/claim', ['initData' => $this->signed((int) hexdec(substr($user['id'], 0, 7)), $query['startapp'])]);
+            $this->call('POST', '/api/telegram/link/claim', ['initData' => $this->signed((int) hexdec(substr($user['id'], 0, 7)), $query['start'])]);
             $this->call('POST', '/api/telegram/link/confirm', []);
         }
         return $this->call('POST', '/api/boards', ['title' => 'Моя дошка'], 201);
@@ -80,6 +81,23 @@ final class ServiceTest extends WebTestCase
         return $m[1];
     }
     private function verify(): void { $this->call('POST', '/api/verify-email', ['token' => $this->tokenFromMail('verify')]); }
+    private function bot(array $data, bool $valid = true): array
+    {
+        $secret = static::getContainer()->get(\App\TelegramChat::class)->webhookSecret();
+        $this->browser->request('POST', '/api/telegram/webhook', [], [], ['CONTENT_TYPE' => 'application/json', 'HTTP_X_TELEGRAM_BOT_API_SECRET_TOKEN' => $valid ? $secret : 'forged'], json_encode(['update_id' => ++$this->botUpdateId] + $data));
+        self::assertSame($valid ? 200 : 403, $this->browser->getResponse()->getStatusCode(), $this->browser->getResponse()->getContent());
+        return json_decode($this->browser->getResponse()->getContent(), true, 512, JSON_THROW_ON_ERROR);
+    }
+    private function botStart(string $url, int $id = 1234567): array
+    {
+        parse_str(parse_url($url, PHP_URL_QUERY), $q);
+        self::assertLessThanOrEqual(64, strlen($q['start']));
+        return $this->bot(['message' => ['date' => time(), 'chat' => ['id' => $id, 'type' => 'private'], 'from' => ['id' => $id, 'first_name' => 'Roman'], 'text' => '/start '.$q['start']]]);
+    }
+    private function botApprove(array $reply, int $id = 1234567, bool $deny = false): array
+    {
+        return $this->bot(['callback_query' => ['id' => 'callback-'.++$this->botUpdateId, 'data' => $reply['reply_markup']['inline_keyboard'][$deny ? 1 : 0][0]['callback_data'], 'from' => ['id' => $id], 'message' => ['chat' => ['id' => $id, 'type' => 'private']]]]);
+    }
     private function signed(int $id = 1234567, string $start = '', ?int $date = null): string
     {
         $fields = ['auth_date' => (string) ($date ?? time()), 'query_id' => 'test-query', 'user' => json_encode(['id' => $id, 'first_name' => 'Roman'], JSON_UNESCAPED_UNICODE)];
@@ -172,7 +190,7 @@ final class ServiceTest extends WebTestCase
         $this->verify();
         $link = $this->call('POST', '/api/telegram/link', ['password' => self::PASSWORD]);
         parse_str(parse_url($link['url'], PHP_URL_QUERY), $query);
-        $init = $this->signed(1234567, $query['startapp']);
+        $init = $this->signed(1234567, $query['start']);
         $this->call('POST', '/api/telegram/auth', ['initData' => $this->signed()], 403);
         $this->call('POST', '/api/telegram/link/claim', ['initData' => $init]);
         $this->call('POST', '/api/telegram/link/claim', ['initData' => $init], 410);
@@ -254,14 +272,14 @@ final class ServiceTest extends WebTestCase
         $this->register(); $this->verify();
         $link = $this->call('POST', '/api/telegram/link', ['password' => self::PASSWORD]);
         parse_str(parse_url($link['url'], PHP_URL_QUERY), $query);
-        $this->call('POST', '/api/telegram/link/claim', ['initData' => $this->signed(1234567, $query['startapp'])]);
+        $this->call('POST', '/api/telegram/link/claim', ['initData' => $this->signed(1234567, $query['start'])]);
         $this->call('POST', '/api/telegram/link/confirm', []);
         $this->call('POST', '/api/logout', []); $this->register('bob@example.com'); $this->verify();
         $link = $this->call('POST', '/api/telegram/link', ['password' => self::PASSWORD]);
         parse_str(parse_url($link['url'], PHP_URL_QUERY), $query);
-        $this->call('POST', '/api/telegram/link/claim', ['initData' => $this->signed(1234567, $query['startapp'])], 409);
+        $this->call('POST', '/api/telegram/link/claim', ['initData' => $this->signed(1234567, $query['start'])], 409);
         static::getContainer()->get(Database::class)->db->executeStatement('UPDATE telegram_link SET expires_at = 1 WHERE consumed_at IS NULL');
-        $this->call('POST', '/api/telegram/link/claim', ['initData' => $this->signed(7654321, $query['startapp'])], 410);
+        $this->call('POST', '/api/telegram/link/claim', ['initData' => $this->signed(7654321, $query['start'])], 410);
         $this->call('POST', '/api/telegram/link/confirm', [], 410);
     }
     public function testMailOutboxRetriesAndDoesNotRedeliverCompletedMail(): void
@@ -295,6 +313,82 @@ final class ServiceTest extends WebTestCase
         $this->call('GET', '/api/boards', null, 403);
         $this->board();
         self::assertTrue($this->call('GET', '/api/session')['user']['ready']);
+    }
+    public function testChatLinkNeedsNoPasswordButRequiresExplicitTelegramApproval(): void
+    {
+        $this->register(); $this->verify();
+        $link = $this->call('POST', '/api/telegram/link', []);
+        $reply = $this->botStart($link['url']);
+        self::assertStringContainsString($link['browserCode'], $reply['text']);
+        self::assertSame('sendMessage', $reply['method']);
+        self::assertNull($this->call('GET', '/api/telegram/link/status')['pending']['approved_at']);
+        $this->call('POST', '/api/telegram/link/confirm', [], 410);
+        $wrong = $this->botApprove($reply, 7654321);
+        self::assertStringContainsString('застарів', $wrong['text']);
+        self::assertNull($this->call('GET', '/api/telegram/link/status')['pending']['approved_at']);
+        $this->botApprove($reply);
+        self::assertNotNull($this->call('GET', '/api/telegram/link/status')['pending']['approved_at']);
+        $first = $this->browser;
+        $this->browser = new KernelBrowser(new \App\Kernel('test', true));
+        $this->call('POST', '/api/login', ['email' => 'alice@example.com', 'password' => self::PASSWORD]);
+        $this->call('POST', '/api/telegram/link/confirm', [], 410);
+        $this->browser = $first;
+        $this->call('POST', '/api/telegram/link/confirm', []);
+        self::assertTrue($this->call('GET', '/api/session')['user']['ready']);
+    }
+    public function testChatWebsiteLoginIsSingleUseAndBoundToOriginalBrowser(): void
+    {
+        $this->register(); $this->verify();
+        $link = $this->call('POST', '/api/telegram/link', []);
+        $reply = $this->botStart($link['url']); $this->botApprove($reply);
+        $this->call('POST', '/api/telegram/link/confirm', []);
+        $id = $this->call('GET', '/api/session')['user']['id'];
+        $this->call('POST', '/api/logout', []);
+        $login = $this->call('POST', '/api/telegram/browser-login', []);
+        $reply = $this->botStart($login['url']);
+        self::assertStringContainsString($login['browserCode'], $reply['text']);
+        $this->call('POST', '/api/telegram/browser-login/finish', ['challengeId' => $login['challengeId']], 410);
+        $this->botApprove($reply);
+        self::assertSame('approved', $this->call('GET', '/api/telegram/browser-login/status')['state']);
+        $first = $this->browser; $this->browser = new KernelBrowser(new \App\Kernel('test', true));
+        $this->call('POST', '/api/telegram/browser-login/finish', ['challengeId' => $login['challengeId']], 410);
+        $this->browser = $first;
+        $result = $this->call('POST', '/api/telegram/browser-login/finish', ['challengeId' => $login['challengeId']]);
+        self::assertSame($id, $result['user']['id']);
+        $this->call('POST', '/api/logout', []);
+        $this->call('POST', '/api/telegram/browser-login/finish', ['challengeId' => $login['challengeId']], 410);
+    }
+    public function testChatWebhookRejectsForgedUpdatesAndDoesNotCreateAccounts(): void
+    {
+        $this->bot(['message' => []], false);
+        $login = $this->call('POST', '/api/telegram/browser-login', []);
+        $reply = $this->botStart($login['url']);
+        self::assertArrayNotHasKey('reply_markup', $reply);
+        self::assertSame('pending', $this->call('GET', '/api/telegram/browser-login/status')['state']);
+        self::assertSame(0, (int) static::getContainer()->get(Database::class)->db->fetchOne('SELECT COUNT(*) FROM app_user'));
+        $this->call('POST', '/api/telegram/browser-login/cancel', ['challengeId' => $login['challengeId']]);
+        self::assertSame('expired', $this->call('GET', '/api/telegram/browser-login/status')['state']);
+    }
+    public function testChatRejectsDenialExpiryReplayAndPasswordReset(): void
+    {
+        $this->register(); $this->board();
+        $id = (int) $this->call('GET', '/api/session')['user']['telegramId'];
+        $this->call('POST', '/api/logout', []);
+        $login = $this->call('POST', '/api/telegram/browser-login', []);
+        $reply = $this->botStart($login['url'], $id); $this->botApprove($reply, $id, true);
+        self::assertSame('cancelled', $this->call('GET', '/api/telegram/browser-login/status')['state']);
+        $this->call('POST', '/api/telegram/browser-login/finish', ['challengeId' => $login['challengeId']], 410);
+        $login = $this->call('POST', '/api/telegram/browser-login', []);
+        $reply = $this->botStart($login['url'], $id); $this->botApprove($reply, $id);
+        $db = new Database($_ENV['DATABASE_URL']);
+        $db->db->executeStatement('UPDATE app_user SET credential_version = credential_version + 1');
+        $this->call('POST', '/api/telegram/browser-login/finish', ['challengeId' => $login['challengeId']], 410);
+        $db->db->executeStatement('UPDATE telegram_browser_login SET expires_at = 1');
+        self::assertSame('expired', $this->call('GET', '/api/telegram/browser-login/status')['state']);
+        $this->botApprove($reply, $id);
+        // A replayed delivery of the same authenticated update never repeats an action.
+        $chat = static::getContainer()->get(\App\TelegramChat::class);
+        self::assertSame(['ok' => true], $chat->handle(['update_id' => $this->botUpdateId]));
     }
     private function reminderTask(bool $telegram = true, bool $email = true): array
     {
