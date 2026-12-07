@@ -394,6 +394,78 @@ final class ServiceTest extends WebTestCase
         $chat = static::getContainer()->get(\App\TelegramChat::class);
         self::assertSame(['ok' => true], $chat->handle(['update_id' => $this->botUpdateId]));
     }
+    public function testColumnsCanMovePersistAndRejectStaleOrder(): void
+    {
+        $this->register(); $board = $this->board(); $ids = array_column($board['columns'], 'id');
+        $moved = $this->call('POST', '/api/boards/'.$board['id'].'/columns/'.$ids[2].'/move', ['revision' => $board['revision'], 'before_id' => $ids[0]]);
+        self::assertSame([$ids[2], $ids[0], $ids[1]], array_column($moved['columns'], 'id'));
+        $this->call('POST', '/api/boards/'.$board['id'].'/columns/'.$ids[0].'/move', ['revision' => $board['revision'], 'before_id' => null], 409);
+        self::assertSame($moved['revision'], $this->call('GET', '/api/boards/'.$board['id'])['revision']);
+        $this->call('POST', '/api/boards/'.$board['id'].'/columns/'.$ids[0].'/move', ['revision' => $moved['revision'], 'before_id' => 'foreign-column'], 422);
+        $last = $this->call('POST', '/api/boards/'.$board['id'].'/columns/'.$ids[2].'/move', ['revision' => $moved['revision'], 'before_id' => null]);
+        self::assertSame($ids, array_column($last['columns'], 'id'));
+        $this->call('POST', '/api/logout', []);
+        $this->call('POST', '/api/login', ['email' => 'alice@example.com', 'password' => self::PASSWORD]);
+        self::assertSame($ids, array_column($this->call('GET', '/api/boards/'.$board['id'])['columns'], 'id'));
+    }
+    public function testEmptyColumnDeletionNormalizesPositionsAndKeepsLastColumn(): void
+    {
+        $this->register(); $board = $this->board(); $ids = array_column($board['columns'], 'id');
+        $board = $this->call('DELETE', '/api/boards/'.$board['id'].'/columns/'.$ids[1], ['revision' => $board['revision']]);
+        self::assertSame([$ids[0], $ids[2]], array_column($board['columns'], 'id'));
+        self::assertSame([0, 1], array_map('intval', array_column($board['columns'], 'position')));
+        $board = $this->call('POST', '/api/boards/'.$board['id'].'/columns', ['title' => 'Нова'], 201);
+        self::assertSame([0, 1, 2], array_map('intval', array_column($board['columns'], 'position')));
+        foreach (array_slice($board['columns'], 1) as $column) { $board = $this->call('DELETE', '/api/boards/'.$board['id'].'/columns/'.$column['id'], ['revision' => $board['revision']]); }
+        $this->call('DELETE', '/api/boards/'.$board['id'].'/columns/'.$ids[0], ['revision' => $board['revision']], 422);
+        self::assertCount(1, $this->call('GET', '/api/boards/'.$board['id'])['columns']);
+    }
+    public function testColumnDeletionTransfersActiveAndArchivedTasksWithoutChangingReminders(): void
+    {
+        $board = $this->reminderTask(); $source = $board['columns'][0]['id']; $target = $board['columns'][1]['id']; $task = $board['tasks'][0];
+        $board = $this->task($board, 'Архівне');
+        $archived = array_values(array_filter($board['tasks'], fn ($t) => $t['id'] !== $task['id']))[0];
+        $board = $this->call('PATCH', '/api/tasks/'.$archived['id'], ['version' => $archived['version'], 'archived' => true]);
+        $board = $this->call('POST', '/api/boards/'.$board['id'].'/tasks', ['title' => 'Вже в цільовій', 'column_id' => $target], 201);
+        $this->call('DELETE', '/api/boards/'.$board['id'].'/columns/'.$source, ['revision' => $board['revision']], 422);
+        $this->call('DELETE', '/api/boards/'.$board['id'].'/columns/'.$source, ['revision' => $board['revision'], 'target_column_id' => $source], 422);
+        $db = new Database($_ENV['DATABASE_URL']); $events = $db->db->fetchFirstColumn('SELECT id FROM notification_delivery ORDER BY id');
+        $moved = $this->call('DELETE', '/api/boards/'.$board['id'].'/columns/'.$source, ['revision' => $board['revision'], 'target_column_id' => $target]);
+        self::assertCount(2, $moved['columns']); self::assertCount(3, $moved['tasks']);
+        foreach ($moved['tasks'] as $t) { self::assertSame($target, $t['column_id']); }
+        $active = array_values(array_filter($moved['tasks'], fn ($t) => $t['archived_at'] === null));
+        self::assertSame('Вже в цільовій', $active[0]['title']);
+        $transferred = array_values(array_filter($moved['tasks'], fn ($t) => $t['id'] === $task['id']))[0];
+        self::assertSame($task['reminder'], $transferred['reminder']);
+        self::assertSame($task['version'] + 1, $transferred['version']);
+        self::assertSame($events, $db->db->fetchFirstColumn('SELECT id FROM notification_delivery ORDER BY id'));
+        self::assertNotNull(array_values(array_filter($moved['tasks'], fn ($t) => $t['id'] === $archived['id']))[0]['archived_at']);
+        $this->call('PATCH', '/api/tasks/'.$task['id'], ['version' => $task['version'], 'title' => 'Old editor'], 409);
+    }
+    public function testColumnMutationsEnforceOwnershipCsrfAndCurrentBoardRevision(): void
+    {
+        $this->register(); $alice = $this->board(); $column = $alice['columns'][0]['id'];
+        $this->browser->request('DELETE', '/api/boards/'.$alice['id'].'/columns/'.$column, [], [], ['CONTENT_TYPE' => 'application/json'], json_encode(['revision' => $alice['revision']]));
+        self::assertResponseStatusCodeSame(403);
+        $this->call('POST', '/api/boards/'.$alice['id'].'/columns/'.$column.'/move', ['before_id' => null], 422);
+        $updated = $this->task($alice);
+        $this->call('DELETE', '/api/boards/'.$alice['id'].'/columns/'.$column, ['revision' => $alice['revision'], 'target_column_id' => $alice['columns'][1]['id']], 409);
+        self::assertSame($updated['revision'], $this->call('GET', '/api/boards/'.$alice['id'])['revision']);
+        $this->call('POST', '/api/logout', []); $this->register('bob@example.com'); $bob = $this->board();
+        $this->call('DELETE', '/api/boards/'.$alice['id'].'/columns/'.$column, ['revision' => $updated['revision']], 404);
+        $this->call('POST', '/api/boards/'.$alice['id'].'/columns/'.$column.'/move', ['revision' => $updated['revision'], 'before_id' => null], 404);
+        $this->call('POST', '/api/boards/'.$bob['id'].'/columns/'.$bob['columns'][0]['id'].'/move', ['revision' => $bob['revision'], 'before_id' => $column], 422);
+        $this->call('DELETE', '/api/boards/'.$bob['id'].'/columns/'.$bob['columns'][0]['id'], ['revision' => $bob['revision'], 'target_column_id' => $column], 422);
+    }
+    public function testNewTaskSavesAllEditorFieldsAndReminderInOneRequest(): void
+    {
+        $this->register(); $board = $this->board(); $at = time() + 1800;
+        $data = ['title' => 'Повна нова картка', 'description' => 'Деталі до першого збереження', 'column_id' => $board['columns'][1]['id'], 'priority' => 'high', 'due_at' => $at + 3600, 'checklist' => [['text' => 'Перший крок', 'checked' => false]], 'reminder' => ['at' => $at, 'telegram' => true, 'email' => true]];
+        $created = $this->call('POST', '/api/boards/'.$board['id'].'/tasks', $data, 201);
+        self::assertCount(1, $created['tasks']); $t = $created['tasks'][0];
+        foreach (['title','description','column_id','priority','due_at','checklist','reminder'] as $key) { self::assertSame($data[$key], $t[$key]); }
+        self::assertCount(2, $this->call('GET', '/api/tasks/'.$t['id'].'/reminder')['deliveries']);
+    }
     private function reminderTask(bool $telegram = true, bool $email = true): array
     {
         $this->register(); $board = $this->board();

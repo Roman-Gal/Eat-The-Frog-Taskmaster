@@ -26,17 +26,30 @@ final class Boards
         unset($task['remind_at'], $task['reminder_telegram'], $task['reminder_email'], $task['reminder_revision']);
         return $task;
     }
-    public function mutate(string $id, string $userId, callable $operation): array
+    public function mutate(string $id, string $userId, callable $operation, ?int $revision = null): array
     {
-        return $this->database->db->transactional(function ($db) use ($id, $userId, $operation) {
+        return $this->database->db->transactional(function ($db) use ($id, $userId, $operation, $revision) {
             // First statement acquires the board's write lock before reading any task versions.
             // All writers serialize on this row, including reorder and column creation.
-            if (!$db->executeStatement('UPDATE board SET revision = revision + 1 WHERE id = ? AND workspace_id IN (SELECT id FROM workspace WHERE owner_id = ?)', [$id, $userId])) {
-                throw new Problem(404, 'Дошку не знайдено.');
+            $sql = 'UPDATE board SET revision = revision + 1 WHERE id = ? AND workspace_id IN (SELECT id FROM workspace WHERE owner_id = ?)';
+            $params = [$id, $userId];
+            if ($revision !== null) { $sql .= ' AND revision = ?'; $params[] = $revision; }
+            if (!$db->executeStatement($sql, $params)) {
+                $current = $this->owned($id, $userId);
+                throw new Problem(409, 'Дошку вже змінено. Оновіть її та повторіть дію.', ['current_revision' => (int) $current['revision']]);
             }
             $operation($db);
             return $this->snapshot($id, $userId);
         });
+    }
+    public static function revision(array $data): int
+    {
+        if (!is_int($data['revision'] ?? null) || $data['revision'] < 1) { throw new Problem(422, 'Оновіть дошку перед зміною колонок.'); }
+        return $data['revision'];
+    }
+    public function orderColumns(string $boardId, array $ids): void
+    {
+        foreach ($ids as $position => $id) { $this->database->db->update('board_column', ['position' => $position], ['id' => $id, 'board_id' => $boardId]); }
     }
     public function task(string $id, string $userId): array
     {

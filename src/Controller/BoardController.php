@@ -57,6 +57,53 @@ final class BoardController
             $db->update('board_column', ['title' => $title], ['id' => $columnId]);
         }));
     }
+    #[Route('/api/boards/{id}/columns/{columnId}/move', methods: ['POST'])]
+    public function moveColumn(Request $request, string $id, string $columnId): JsonResponse
+    {
+        $this->auth->guard($request);
+        $user = $this->auth->boardUser($request);
+        $data = Auth::body($request);
+        $revision = Boards::revision($data);
+        $beforeId = isset($data['before_id']) ? Auth::text($data, 'before_id', 32) : null;
+        return new JsonResponse($this->boards->mutate($id, $user['id'], function ($db) use ($id, $columnId, $beforeId) {
+            $this->boards->column($columnId, $id);
+            if ($beforeId === $columnId) { throw new Problem(422, 'Оберіть іншу позицію колонки.'); }
+            $ids = $db->fetchFirstColumn('SELECT id FROM board_column WHERE board_id = ? AND id <> ? ORDER BY position, id', [$id, $columnId]);
+            $index = $beforeId === null ? count($ids) : array_search($beforeId, $ids, true);
+            if ($index === false) { throw new Problem(422, 'Цільова колонка має належати цій дошці.'); }
+            array_splice($ids, $index, 0, [$columnId]);
+            $this->boards->orderColumns($id, $ids);
+        }, $revision));
+    }
+    #[Route('/api/boards/{id}/columns/{columnId}', methods: ['DELETE'])]
+    public function deleteColumn(Request $request, string $id, string $columnId): JsonResponse
+    {
+        $this->auth->guard($request);
+        $user = $this->auth->boardUser($request);
+        $data = Auth::body($request);
+        $revision = Boards::revision($data);
+        $targetId = isset($data['target_column_id']) ? Auth::text($data, 'target_column_id', 32) : null;
+        return new JsonResponse($this->boards->mutate($id, $user['id'], function ($db) use ($id, $columnId, $targetId) {
+            $this->boards->column($columnId, $id);
+            $ids = $db->fetchFirstColumn('SELECT id FROM board_column WHERE board_id = ? AND id <> ? ORDER BY position, id', [$id, $columnId]);
+            if (!$ids) { throw new Problem(422, 'На дошці має залишитися хоча б одна колонка.'); }
+            if ($targetId !== null) {
+                if ($targetId === $columnId) { throw new Problem(422, 'Перенесіть завдання до іншої колонки.'); }
+                $this->boards->column($targetId, $id);
+            }
+            // Include archived tasks: their column reference must remain valid on restore.
+            $tasks = $db->fetchFirstColumn('SELECT id FROM task WHERE board_id = ? AND column_id = ? ORDER BY CASE WHEN archived_at IS NULL THEN 0 ELSE 1 END, position, id', [$id, $columnId]);
+            if ($tasks && $targetId === null) { throw new Problem(422, 'Оберіть колонку для перенесення всіх завдань, включно з архівними.'); }
+            if ($tasks) {
+                $position = (int) $db->fetchOne('SELECT COALESCE(MAX(position), -1) + 1 FROM task WHERE board_id = ? AND column_id = ?', [$id, $targetId]);
+                foreach ($tasks as $taskId) {
+                    $db->executeStatement('UPDATE task SET column_id = ?, position = ?, version = version + 1 WHERE id = ? AND board_id = ?', [$targetId, $position++, $taskId, $id]);
+                }
+            }
+            $db->delete('board_column', ['id' => $columnId, 'board_id' => $id]);
+            $this->boards->orderColumns($id, $ids);
+        }, $revision));
+    }
     #[Route('/api/boards/{id}/tasks', methods: ['POST'])]
     public function createTask(Request $request, string $id): JsonResponse
     {

@@ -58,7 +58,7 @@ async function change(action, { close = false } = {}) {
     const slot = modal.open ? modal.querySelector('.error') : null;
     if (slot) {
       slot.textContent = error.message;
-      if (error.status === 409 && state.editor) {
+      if (error.status === 409 && state.editor?.id && modal.querySelector('#task-form')) {
         const reload = document.createElement('button');
         reload.type = 'button'; reload.textContent = 'Відкрити актуальну версію';
         reload.onclick = async () => { await refresh(); openEditor(state.editor.id); };
@@ -245,25 +245,34 @@ function renderCards() {
   }
   region.innerHTML = state.board.columns.map(c => {
     const cards = tasks.filter(t => t.column_id === c.id);
-    return `<article class="column" data-column="${h(c.id)}"><div class="column-head"><h2><span class="column-mark" aria-hidden="true"></span><span class="column-title">${h(c.title)}</span><span class="count">${cards.length}</span></h2><button class="quiet" data-rename-column="${h(c.id)}" aria-label="Перейменувати колонку ${h(c.title)}">•••</button></div><div class="card-list">${cards.length ? cards.map(cardMarkup).join('') : `<p class="column-empty">${state.query || state.priority || state.deadline ? 'За цими фільтрами завдань немає.' : 'Тут почнеться наступний крок.<br>Додайте перше завдання.'}</p>`}</div><form class="quick-add" data-quick="${h(c.id)}"><input name="title" aria-label="Нове завдання в колонці ${h(c.title)}" maxlength="240" required placeholder="＋ Додати завдання" autocomplete="off"></form></article>`;
+    return `<article class="column" data-column="${h(c.id)}"><div class="column-head"><h2><span class="column-mark" aria-hidden="true"></span><span class="column-title">${h(c.title)}</span><span class="count">${cards.length}</span></h2><div class="column-head-actions"><button class="quiet column-drag-handle" type="button" draggable="true" data-drag-column="${h(c.id)}" aria-label="Перетягнути або налаштувати колонку ${h(c.title)}" title="Перетягніть, щоб змінити порядок">⠿</button><button class="quiet" data-column-menu="${h(c.id)}" aria-label="Налаштування колонки ${h(c.title)}">•••</button></div></div><div class="card-list">${cards.length ? cards.map(cardMarkup).join('') : `<p class="column-empty">${state.query || state.priority || state.deadline ? 'За цими фільтрами завдань немає.' : 'Тут почнеться наступний крок.<br>Додайте перше завдання.'}</p>`}</div><button class="quiet column-add-task" type="button" data-new-task="${h(c.id)}" aria-label="Додати завдання в колонку ${h(c.title)}">＋ Додати завдання</button></article>`;
   }).join('');
   region.querySelectorAll('[data-task]').forEach(el => {
     el.onclick = () => openEditor(el.dataset.task);
     el.ondragstart = e => { e.dataTransfer.setData('text/plain', el.dataset.task); e.dataTransfer.effectAllowed = 'move'; el.classList.add('dragging'); };
     el.ondragend = () => el.classList.remove('dragging');
   });
-  region.querySelectorAll('[data-rename-column]').forEach(el => el.onclick = () => renameColumn(el.dataset.renameColumn));
-  region.querySelectorAll('[data-quick]').forEach(form => form.onsubmit = async event => {
-    event.preventDefault(); const title = form.elements.title.value.trim(); if (!title) return;
-    const column = form.dataset.quick;
-    const result = await change(() => api(`/boards/${state.board.id}/tasks`, 'POST', { title, column_id: column }));
-    if (result) document.querySelector(`[data-quick="${column}"] input`)?.focus();
+  region.querySelectorAll('[data-column-menu]').forEach(el => el.onclick = () => columnSettings(el.dataset.columnMenu));
+  region.querySelectorAll('[data-drag-column]').forEach(el => {
+    el.onclick = () => columnSettings(el.dataset.dragColumn);
+    el.ondragstart = event => { event.stopPropagation(); event.dataTransfer.setData('application/x-etf-column', el.dataset.dragColumn); event.dataTransfer.effectAllowed = 'move'; el.closest('[data-column]').classList.add('column-dragging'); };
+    el.ondragend = () => region.querySelectorAll('.column-dragging,.column-drag-over').forEach(column => column.classList.remove('column-dragging', 'column-drag-over'));
   });
+  region.querySelectorAll('[data-new-task]').forEach(button => button.onclick = () => openEditor(null, button.dataset.newTask));
   region.querySelectorAll('[data-column]').forEach(el => {
-    el.ondragover = e => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; el.classList.add('drag-over'); };
-    el.ondragleave = e => { if (!el.contains(e.relatedTarget)) el.classList.remove('drag-over'); };
+    el.ondragover = e => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; el.classList.add(e.dataTransfer.types.includes('application/x-etf-column') ? 'column-drag-over' : 'drag-over'); };
+    el.ondragleave = e => { if (!el.contains(e.relatedTarget)) el.classList.remove('drag-over', 'column-drag-over'); };
     el.ondrop = event => {
-      event.preventDefault(); el.classList.remove('drag-over');
+      event.preventDefault(); el.classList.remove('drag-over', 'column-drag-over');
+      const columnId = event.dataTransfer.getData('application/x-etf-column');
+      if (columnId) {
+        if (columnId === el.dataset.column || !state.board.columns.some(c => c.id === columnId)) return;
+        const remaining = state.board.columns.filter(c => c.id !== columnId);
+        const index = remaining.findIndex(c => c.id === el.dataset.column);
+        const rect = el.getBoundingClientRect();
+        const beforeId = event.clientX < rect.left + rect.width / 2 ? el.dataset.column : remaining[index + 1]?.id || null;
+        moveColumn(columnId, beforeId); return;
+      }
       const id = event.dataTransfer.getData('text/plain');
       const task = state.board.tasks.find(t => t.id === id); if (!task) return;
       const target = event.target.closest('[data-task]')?.dataset.task;
@@ -306,10 +315,40 @@ function nameDialog(title, label, initial, max, callback) {
   document.querySelector('#name-form').onsubmit = e => { e.preventDefault(); change(() => callback(e.target.elements.title.value.trim()), { close: true }); };
 }
 function renameColumn(id) { const c = state.board.columns.find(c => c.id === id); nameDialog('Перейменувати колонку', 'Назва колонки', c.title, 80, title => api(`/boards/${state.board.id}/columns/${id}`, 'PATCH', { title })); }
-function openEditor(id) {
-  const t = state.board?.tasks.find(t => t.id === id); if (!t) return;
+async function moveColumn(id, beforeId, close = false, revision = state.board.revision) {
+  const boardId = state.board.id;
+  const result = await change(() => api(`/boards/${boardId}/columns/${id}/move`, 'POST', { revision, before_id: beforeId }), { close });
+  if (result) { const column = document.querySelector(`[data-column="${id}"]`); column?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' }); column?.querySelector('[data-column-menu]')?.focus({ preventScroll: true }); }
+}
+function columnSettings(id) {
+  const board = state.board, column = board.columns.find(c => c.id === id); if (!column) return;
+  const index = board.columns.findIndex(c => c.id === id);
+  showDialog(`${dialogHead('Колонка «' + h(column.title) + '»')}<div class="error" role="alert"></div><p class="field-note">Позиція ${index + 1} з ${board.columns.length}. Зміни зберігаються одразу.</p><div class="stack"><button id="rename-column">Перейменувати колонку</button><div class="column-order-actions"><button id="column-left" ${index === 0 ? 'disabled' : ''}>← Ліворуч</button><button id="column-right" ${index === board.columns.length - 1 ? 'disabled' : ''}>Праворуч →</button></div><p class="field-note">На комп’ютері колонку також можна перетягнути за значок ⠿ біля назви.</p><button id="remove-column" class="danger" ${board.columns.length === 1 ? 'disabled' : ''}>Видалити колонку…</button>${board.columns.length === 1 ? '<p class="field-note">На дошці має залишитися хоча б одна колонка.</p>' : ''}<button id="reload-columns" class="quiet">Оновити дані дошки</button></div>`);
+  document.querySelector('#rename-column').onclick = () => renameColumn(id);
+  document.querySelector('#column-left').onclick = () => moveColumn(id, board.columns[index - 1].id, true, board.revision);
+  document.querySelector('#column-right').onclick = () => moveColumn(id, board.columns[index + 2]?.id || null, true, board.revision);
+  document.querySelector('#remove-column').onclick = () => deleteColumnDialog(id);
+  document.querySelector('#reload-columns').onclick = async () => { try { await refresh(); if (state.board.columns.some(c => c.id === id)) columnSettings(id); else modal.close(); } catch (e) { toast(e.message); } };
+}
+function deleteColumnDialog(id) {
+  const board = state.board, column = board.columns.find(c => c.id === id); if (!column) return;
+  const tasks = board.tasks.filter(t => t.column_id === id);
+  const archived = tasks.filter(t => t.archived_at !== null).length;
+  const targets = board.columns.filter(c => c.id !== id);
+  showDialog(`${dialogHead('Видалити колонку?')}<p>Колонка «${h(column.title)}» зникне з дошки.</p><p class="field-note">${tasks.length ? `Завдань: ${tasks.length}, з них архівних: ${archived}. Усі завдання буде перенесено в обрану колонку. Їхні дані й нагадування збережуться.` : 'Колонка порожня. Завдань у ній немає.'}</p><form id="delete-column-form" class="stack"><div class="error" role="alert"></div>${tasks.length ? `<label>Перенести всі завдання до<select name="target" required><option value="">Оберіть колонку</option>${targets.map(c => `<option value="${h(c.id)}">${h(c.title)}</option>`).join('')}</select></label>` : ''}<div class="form-actions"><button type="button" data-close>Скасувати</button><button type="submit" class="danger" ${!targets.length ? 'disabled' : ''}>${tasks.length ? 'Перенести завдання й видалити колонку' : 'Видалити порожню колонку'}</button></div><button type="button" id="reload-delete-column" class="quiet">Оновити дані дошки</button></form>`);
+  document.querySelector('#delete-column-form').onsubmit = async event => {
+    event.preventDefault();
+    await change(() => api(`/boards/${board.id}/columns/${id}`, 'DELETE', { revision: board.revision, target_column_id: event.target.elements.target?.value || null }), { close: true });
+  };
+  document.querySelector('#reload-delete-column').onclick = async () => { try { await refresh(); if (state.board.columns.some(c => c.id === id)) deleteColumnDialog(id); else modal.close(); } catch (e) { toast(e.message); } };
+}
+function openEditor(id = null, columnId = null) {
+  if (!state.board) return;
+  const isNew = id === null;
+  const t = isNew ? { id: null, title: '', description: '', priority: 'normal', due_at: null, checklist: [], column_id: columnId || state.board.columns[0]?.id, reminder: { at: null, telegram: false, email: false } } : state.board.tasks.find(t => t.id === id);
+  if (!t || !state.board.columns.some(c => c.id === t.column_id)) return;
   state.editor = structuredClone(t);
-  showDialog(`${dialogHead('Деталі завдання')}<form id="task-form" class="stack"><div class="error" role="alert"></div><label>Назва<input name="title" value="${h(t.title)}" required maxlength="240" autofocus></label><label>Опис<textarea name="description" maxlength="10000" placeholder="Що варто пам’ятати?">${h(t.description)}</textarea></label><div class="fields-row"><label>Пріоритет<select name="priority"><option value="normal">Звичайний</option><option value="high">Високий</option><option value="low">Низький</option></select></label><label>Дедлайн<input name="due" type="datetime-local" max="2099-12-31T23:59" value="${h(wallTime(t.due_at, state.user.timezone))}"></label></div><p class="field-note">Часовий пояс: ${h(state.user.timezone)}. Змінити його можна в налаштуваннях.</p><label id="dst-choice" hidden>Цей час повторюється через перехід годинника<select name="dst"><option value="">Оберіть перше чи друге входження</option><option value="0">Перше входження</option><option value="1">Друге входження</option></select></label><div><h3>Чекліст</h3><div id="check-items" class="checklist-items"></div><button class="quiet small" type="button" id="add-check">＋ Додати пункт</button></div><label>Перемістити до…<select name="column">${state.board.columns.map(c => `<option value="${h(c.id)}">${h(c.title)}</option>`).join('')}</select></label><div class="order-controls"><button type="button" id="task-up">На позицію вище</button><button type="button" id="task-down">На позицію нижче</button></div><p class="field-note">Переміщення та зміна порядку зберігаються кнопкою «Зберегти».</p><div class="form-actions"><button type="button" class="quiet danger" id="archive-task">Архівувати</button><button type="submit" class="primary">Зберегти</button></div></form>`, true);
+  showDialog(`${dialogHead(isNew ? 'Нове завдання' : 'Деталі завдання')}<form id="task-form" class="stack"><div class="error" role="alert"></div><label>Назва<input name="title" value="${h(t.title)}" required maxlength="240" autofocus></label><label>Опис<textarea name="description" maxlength="10000" placeholder="Що варто пам’ятати?">${h(t.description)}</textarea></label><div class="fields-row"><label>Пріоритет<select name="priority"><option value="normal">Звичайний</option><option value="high">Високий</option><option value="low">Низький</option></select></label><label>Дедлайн<input name="due" type="datetime-local" max="2099-12-31T23:59" value="${h(wallTime(t.due_at, state.user.timezone))}"></label></div><p class="field-note">Часовий пояс: ${h(state.user.timezone)}. Змінити його можна в налаштуваннях.</p><label id="dst-choice" hidden>Цей час повторюється через перехід годинника<select name="dst"><option value="">Оберіть перше чи друге входження</option><option value="0">Перше входження</option><option value="1">Друге входження</option></select></label><div><h3>Чекліст</h3><div id="check-items" class="checklist-items"></div><button class="quiet small" type="button" id="add-check">＋ Додати пункт</button></div><label>Перемістити до…<select name="column">${state.board.columns.map(c => `<option value="${h(c.id)}">${h(c.title)}</option>`).join('')}</select></label><div class="order-controls" ${isNew ? 'hidden' : ''}><button type="button" id="task-up">На позицію вище</button><button type="button" id="task-down">На позицію нижче</button></div><p class="field-note" ${isNew ? 'hidden' : ''}>Переміщення та зміна порядку зберігаються кнопкою «Зберегти».</p><div class="form-actions"><button type="button" class="quiet danger" id="archive-task" ${isNew ? 'hidden' : ''}>Архівувати</button><button type="submit" class="primary">Зберегти</button></div></form>`, true);
   const form = document.querySelector('#task-form');
   const reminder = t.reminder || { at: null, telegram: false, email: false };
   form.querySelector('#dst-choice').insertAdjacentHTML('afterend', `<fieldset class="reminder-fields"><legend>Нагадати про справу</legend><p class="field-note">Одне нагадування у вибраний час, незалежно від дедлайну. Часовий пояс: ${h(state.user.timezone)}.</p><div class="channel-options"><label><input type="checkbox" name="remindTelegram" ${reminder.telegram ? 'checked' : ''}> Telegram</label><label><input type="checkbox" name="remindEmail" ${reminder.email ? 'checked' : ''}> Email</label></div><label>Коли нагадати<input name="remindAt" type="datetime-local" max="2099-12-31T23:59" value="${h(wallTime(reminder.at, state.user.timezone))}"></label><label id="reminder-dst" hidden>Цей час повторюється<select name="remindDst"><option value="">Оберіть входження</option><option value="0">Перше входження</option><option value="1">Друге входження</option></select></label><div class="reminder-presets"><button type="button" data-remind-minutes="15">Через 15 хв</button><button type="button" data-remind-minutes="60">Через годину</button><button type="button" id="clear-reminder" class="quiet">Вимкнути нагадування</button></div><p class="field-note">У Telegram дозвольте боту писати вам: відкрийте бота й натисніть Start або надайте дозвіл у Mini App. Архівування скасовує заплановане нагадування.</p><p id="reminder-status" class="field-note" aria-live="polite"></p></fieldset>`);
@@ -322,7 +361,7 @@ function openEditor(id) {
   if (reminderChanged().length === 2) form.elements.remindDst.value = String(reminderChanged().indexOf(reminder.at));
   form.querySelectorAll('[data-remind-minutes]').forEach(button => button.onclick = () => { form.elements.remindAt.value = wallTime(Math.ceil(Date.now() / 60000) * 60 + Number(button.dataset.remindMinutes) * 60, state.user.timezone); form.elements.remindDst.value = ''; reminderChanged(); if (!form.elements.remindTelegram.checked && !form.elements.remindEmail.checked) form.elements.remindTelegram.checked = true; });
   form.querySelector('#clear-reminder').onclick = () => { form.elements.remindAt.value = ''; form.elements.remindTelegram.checked = false; form.elements.remindEmail.checked = false; reminderChanged(); };
-  api(`/tasks/${id}/reminder`).then(data => {
+  if (!isNew) api(`/tasks/${id}/reminder`).then(data => {
     if (!form.isConnected) return;
     const labels = { pending: 'Заплановано', sending: 'Надсилаємо', sent: 'Передано до служби доставки', failed: 'Не вдалося надіслати', cancelled: 'Скасовано' };
     form.querySelector('#reminder-status').textContent = data.deliveries.map(d => `${d.channel === 'email' ? 'Email' : 'Telegram'}: ${d.state === 'pending' && Number(d.attempts) > 0 ? 'Повторна спроба запланована' : labels[d.state] || d.state}${d.last_error === 'telegram_blocked' ? ' — дозвольте повідомлення та увімкніть канал у налаштуваннях' : ''}${d.last_error === 'inactive_or_paused' ? ' — канал призупинено або завдання вже неактивне' : ''}`).join(' · ');
@@ -355,7 +394,7 @@ function openEditor(id) {
     if (form.elements.due.value && !candidates.length) { form.querySelector('.error').textContent = 'Такого місцевого часу немає через перехід годинника. Оберіть інший час.'; return; }
     if (candidates.length === 2 && form.elements.dst.value === '') { form.querySelector('.error').textContent = 'Оберіть входження часу під час переходу годинника.'; return; }
     const checklist = [...form.querySelectorAll('.checklist-row')].map(row => ({ text: row.querySelector('[type=text]').value.trim(), checked: row.querySelector('[type=checkbox]').checked })).filter(x => x.text);
-    const payload = { version: t.version, title: form.elements.title.value.trim(), description: form.elements.description.value, priority: form.elements.priority.value, due_at: candidates.length ? candidates[candidates.length === 2 ? Number(form.elements.dst.value) : 0] : null, checklist };
+    const payload = { ...(isNew ? {} : { version: t.version }), title: form.elements.title.value.trim(), description: form.elements.description.value, priority: form.elements.priority.value, due_at: candidates.length ? candidates[candidates.length === 2 ? Number(form.elements.dst.value) : 0] : null, checklist };
     const channels = { telegram: form.elements.remindTelegram.checked, email: form.elements.remindEmail.checked };
     const reminderCandidates = reminderChanged();
     if ((channels.telegram || channels.email) && (!reminderCandidates.length || reminderCandidates.length === 2 && form.elements.remindDst.value === '')) { form.querySelector('.error').textContent = 'Вкажіть час нагадування. Якщо годинник переводиться, оберіть входження або інший час.'; return; }
@@ -364,7 +403,7 @@ function openEditor(id) {
     const reminderAt = form.elements.remindAt.value === wallTime(reminder.at, state.user.timezone) && (reminderCandidates.length !== 2 || selectedAt === Math.floor(reminder.at / 60) * 60) ? reminder.at : selectedAt;
     payload.reminder = { at: channels.telegram || channels.email ? reminderAt : null, ...channels };
     const targetColumn = form.elements.column.value;
-    if (targetColumn !== t.column_id || moveDirection) {
+    if (!isNew && (targetColumn !== t.column_id || moveDirection)) {
         const same = state.board.tasks.filter(x => x.column_id === targetColumn && x.archived_at === null).sort((a,b) => a.position - b.position);
         const oldIndex = same.findIndex(x => x.id === id);
         const without = same.filter(x => x.id !== id);
@@ -372,7 +411,8 @@ function openEditor(id) {
         payload.column_id = targetColumn;
         payload.before_id = without[position]?.id || null;
     }
-    const result = await change(() => api('/tasks/' + id, 'PATCH', payload), { close: true });
+    if (isNew) payload.column_id = targetColumn;
+    const result = await change(() => isNew ? api(`/boards/${state.board.id}/tasks`, 'POST', payload) : api('/tasks/' + id, 'PATCH', payload), { close: true });
     if (result) state.editor = null;
   };
 }
@@ -399,7 +439,7 @@ async function settings() {
 }
 const actions = {
   'create-board': () => nameDialog('Нова дошка', 'Назва дошки', '', 120, title => api('/boards', 'POST', { title })),
-  'add-task': () => { if (state.archive) { state.archive = false; renderApp(); } const input = document.querySelector('[data-quick] input'); input?.focus(); input?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' }); },
+  'add-task': () => { if (state.archive) { state.archive = false; renderApp(); } openEditor(); },
   'archive-view': () => { state.archive = !state.archive; renderApp(); },
   'refresh': async () => { try { await refresh(); toast('Дані оновлено.'); } catch (e) { toast(e.message); } },
   'verify': async () => { const result = await change(() => api('/resend-verification', 'POST', {})); if (result) toast(result.message); },
