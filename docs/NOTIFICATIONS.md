@@ -15,6 +15,12 @@
 
 Показаний користувачем Login Widget у BotFather також придатний для вебвходу. Для майбутньої інтеграції варто використовувати новий Telegram Login / OpenID Connect: зареєструвати Allowed URLs і отримати Client ID, а для серверного Authorization Code Flow — Client Secret. Потрібні перевірки state/nonce, підпису ID token, issuer/audience/строку дії та PKCE. Зараз працює підтвердження через чат бота; OIDC-клієнт та старий iframe-widget не налаштовані. [Офіційна документація](https://core.telegram.org/bots/telegram-login).
 
+### Direct Link та оформлення Mini App
+
+Другий скриншот користувача — налаштування окремого посилання Mini App із назвою, описом та фото/GIF-прев’ю. Для URL підійде `https://planner.rh-additional.usermd.net/`, назва — `З'їжЖабу · EatTheFrog`, опис — `Ваші дошки й завдання в Telegram. Для справ, які треба зробити, але не хочеться починати.` Обкладинка може використовувати наявну вредну жабу з кавою; окрему обкладинку ще не підготовлено й форму в BotFather не збережено агентом.
+
+`t.me/MiniCrmTelegramBot/directlink` зі скриншота — шлях з окремою короткою назвою. Основний Main Mini App уже налаштовано; його посилання `https://t.me/MiniCrmTelegramBot?startapp` і поточні посилання на картку `?startapp=task_<id>` залишаються чинними. Додатковий Direct Link може вести на той самий сервіс. Доступ до власних даних визначає перевірений сервером Telegram ID, а не назва/оформлення посилання. [Mini App direct links](https://core.telegram.org/bots/webapps#direct-link-mini-apps).
+
 Один email — один акаунт; один Telegram — одна прив’язка. Кілька зареєстрованих email залишаються окремими акаунтами. Автоматичного злиття за ім’ям, username чи email немає. Зміна email, відв’язка й перенесення Telegram між акаунтами ще не реалізовані; зайнятий Telegram не можна перехопити новою прив’язкою.
 
 ## Нагадати про справу

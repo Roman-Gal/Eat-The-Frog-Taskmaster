@@ -14,6 +14,13 @@ For user-facing text and feature naming, read `docs/VOICE-AND-NAMING.md` and `do
 - The user then clarified: no provider account or number exists yet, and asked only to remember this for the future. Defer implementation and activation until the user resumes this feature. Existing channels remain Telegram text and email.
 - Preserve the plan, Polish consent/privacy research and draft wording in `docs/PHONE-REMINDERS-PLAN.md`. Recheck current law, provider requirements and prices before implementation; do not treat the draft as a completed legal review or an enabled feature.
 
+## Telegram access
+
+- The user found the old account-password prompt misleading as a request for their Telegram password. Connection now uses the existing verified website session plus explicit confirmation in the bot's private chat, without another password prompt.
+- Label email-login credentials as the planner's password. Never request Telegram passwords or Telegram login codes on the site.
+- Repeat website login can use an already linked Telegram through a browser-bound, single-use chat confirmation. Keep initial website registration and verified email; do not silently create or merge accounts from Telegram profiles.
+- BotFather Login / OpenID Connect can later add native Telegram website login but is not configured. Direct Link metadata opens the Mini App and is separate from website login. See `docs/NOTIFICATIONS.md`.
+
 ## GitHub
 
 - Personal repository: `https://github.com/Roman-Gal/Eat-The-Frog-Taskmaster` (`origin`).
